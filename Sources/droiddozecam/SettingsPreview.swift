@@ -17,6 +17,8 @@ final class SettingsPreview: NSView {
     private var statusTimer: Timer?
     /// Counts starts and stops, so a late permission answer or error cannot act on a newer preview.
     private var generation: UInt64 = 0
+    private(set) var cameraMissing = false
+    var onCameraMissing: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -67,6 +69,7 @@ final class SettingsPreview: NSView {
     }
 
     func stop() {
+        cameraMissing = false
         generation &+= 1
         statusTimer?.invalidate(); statusTimer = nil
         if let errorObserver { NotificationCenter.default.removeObserver(errorObserver) }
@@ -81,7 +84,9 @@ final class SettingsPreview: NSView {
 
     private func open() {
         guard let device = NativeDevices.all().first(where: NativeDevices.isOurs) else {
-            show("The \(Constants.cameraName) camera was not found. Finish the Setup tab. If you have just set it up, quit and reopen DroidDozeCam.")
+            cameraMissing = true
+            show("The preview cannot see DroidDozeCam yet. Open Setup for the next step.")
+            onCameraMissing?()
             return
         }
         // Every Mac app using the camera shares its format and frame rate. The preview keeps the ones
@@ -137,6 +142,21 @@ final class SettingsPreview: NSView {
         RunLoop.main.add(timer, forMode: .common)
         statusTimer = timer
         updateStatus()
+    }
+
+    /// Setup checks in a fresh process; distinguish a stale preview list from missing OS approval.
+    func refreshCameraAvailability(systemCameraAvailable: Bool) -> Bool {
+        guard cameraMissing else { return false }
+        guard systemCameraAvailable else {
+            show("The preview cannot see DroidDozeCam yet. Open Setup for the next step.")
+            return false
+        }
+        if NativeDevices.all().contains(where: NativeDevices.isOurs) {
+            start()
+            return false
+        }
+        show("The webcam is enabled. In Setup, choose Reopen App for Preview to refresh this app’s camera list.")
+        return true
     }
 
     /// The picture is black until the phone sends frames, so say what the service is waiting for.

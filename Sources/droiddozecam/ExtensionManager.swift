@@ -24,6 +24,7 @@ enum RunningCameraExtension {
 }
 
 final class ExtensionManager: NSObject, OSSystemExtensionRequestDelegate {
+    var onNeedsUserApproval: (() -> Void)?
     private var request: OSSystemExtensionRequest?
     private let completion: (Int32) -> Void
     private let activate: Bool
@@ -53,6 +54,7 @@ final class ExtensionManager: NSObject, OSSystemExtensionRequestDelegate {
         OSSystemExtensionManager.shared.submitRequest(r)
     }
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
+        onNeedsUserApproval?()
         log("macOS requires your approval. Follow its notification and enable the DroidDozeCam camera extension in System Settings. The exact location depends on your macOS version (Privacy & Security / Login Items & Extensions / Camera Extensions).")
     }
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties, withExtension replacement: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {

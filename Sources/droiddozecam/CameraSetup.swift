@@ -44,11 +44,28 @@ struct CameraReadiness: Sendable {
     }
     let items: [Item]
     let guidance: String
+    var extensionState: CameraExtensionState = .unavailable
     var ready: Bool { items.allSatisfy(\.ready) }
 }
 
 @MainActor
 final class CameraSetup: NSObject {
+    nonisolated static var extensionInstructions: String {
+        if #available(macOS 15, *) {
+            return "Open System Settings → General → Login Items & Extensions → Camera Extensions. Enable DroidDozeCam and approve the prompt, then return here."
+        }
+        return "Open System Settings → Privacy & Security and allow the DroidDozeCam system extension, then return here."
+    }
+
+    func openExtensionSettings() {
+        let pane: String
+        if #available(macOS 15, *) { pane = "com.apple.LoginItems-Settings.extension" }
+        else { pane = "com.apple.preference.security?General" }
+        if !NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:\(pane)")!) {
+            show("Enable the camera extension", Self.extensionInstructions)
+        }
+    }
+
     private var extensionManager: ExtensionManager?
     private var downloadTask: URLSessionDownloadTask?
     private var downloadID: UUID?
@@ -207,6 +224,10 @@ final class CameraSetup: NSObject {
         let service = (try? ProcessRunner.run("/bin/launchctl", ["print", "gui/\(getuid())/com.hedworth.droiddozecam.service"],
                                               timeout: 3, allowFailure: true).text.contains("state = running")) == true
         let camera = cameraVisible()
+        let listing = camera ? "" : ((try? ProcessRunner.run("/usr/bin/systemextensionsctl", ["list"],
+                                    timeout: 5, allowFailure: true).text) ?? "")
+        let extensionState = CameraExtensionState.inspect(visible: camera, listing: listing,
+            identifier: "\(Bundle.main.bundleIdentifier ?? "com.hedworth.usbwakecam").camera")
         var phoneReady = false
         var phoneDetail = "Connect with a USB data cable"
         if let adb {
@@ -232,16 +253,18 @@ final class CameraSetup: NSObject {
         } else if !server { guidance = "Reinstall the app to restore its camera helper."
         } else if adb == nil { guidance = "Download ADB or choose an existing installation below."
         } else if !phoneReady { guidance = "Enable USB debugging, connect your phone and approve this Mac."
-        } else if !service { guidance = "Choose Set Up Camera to finish."
-        } else if !camera { guidance = "Approve DroidDozeCam in System Settings → Camera Extensions."
+        } else if extensionState == .approvalRequired { guidance = Self.extensionInstructions
+        } else if extensionState == .restartRequired { guidance = "Restart your Mac, then reopen DroidDozeCam to finish setup."
+        } else if !service { guidance = "Choose Set Up Camera to select your phone and start the camera service."
+        } else if !camera { guidance = "Choose Set Up Camera to request the webcam. If macOS asks for approval, open Camera Extensions and enable DroidDozeCam."
         } else { guidance = "Select DroidDozeCam in your video app. Your phone can stay locked." }
         return CameraReadiness(items: [
-            .init(name: "App", detail: !installed ? "Move to Applications" : !server ? "Camera helper missing" : "Installed", ready: installed && server),
-            .init(name: "ADB", detail: adb == nil ? "Not installed" : "Available", ready: adb != nil),
-            .init(name: "Phone", detail: phoneDetail, ready: phoneReady),
-            .init(name: "Service", detail: service ? "Starts automatically" : "Not running", ready: service),
-            .init(name: "Webcam", detail: camera ? "Available to video apps" : "Not available yet", ready: camera)
-        ], guidance: guidance)
+            .init(name: "1. App", detail: !installed ? "Move to Applications" : !server ? "Camera helper missing" : "Installed", ready: installed && server),
+            .init(name: "2. ADB", detail: adb == nil ? "Download ADB below" : "Available", ready: adb != nil),
+            .init(name: "3. Phone", detail: phoneDetail, ready: phoneReady),
+            .init(name: "4. Service", detail: service ? "Starts automatically" : "Choose Set Up Camera", ready: service),
+            .init(name: "5. Webcam", detail: extensionState.detail, ready: camera)
+        ], guidance: guidance, extensionState: extensionState)
     }
 
     func chooseADB() {
@@ -265,6 +288,10 @@ final class CameraSetup: NSObject {
     }
 
     func begin() {
+        guard extensionManager == nil else {
+            openExtensionSettings()
+            return
+        }
         do {
             let app = Bundle.main.bundleURL
             guard Self.installedInApplications else {
@@ -322,9 +349,19 @@ final class CameraSetup: NSObject {
                 }
             }
             extensionManager = manager
+            manager.onNeedsUserApproval = { [weak self] in
+                DispatchQueue.main.async { self?.onStatusChanged?() }
+            }
             try manager.submit()
-            show("Camera extension requested", "Approve DroidDozeCam when macOS asks. Its login service is ready for USB phone \(serial).")
+            onStatusChanged?()
+            let alert = NSAlert()
+            alert.messageText = "Enable the webcam in macOS"
+            alert.informativeText = Self.extensionInstructions
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn { openExtensionSettings() }
         } catch {
+            extensionManager = nil
             if error.localizedDescription.contains("adb is not installed") {
                 show("ADB needed", "Open Settings → Setup to download or choose ADB.")
             } else {

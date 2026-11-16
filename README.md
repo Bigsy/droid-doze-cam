@@ -37,6 +37,8 @@ Menu names vary by manufacturer. See Google's [Developer options instructions](h
 4. Approve the camera extension when macOS asks.
 5. In your video app, select **DroidDozeCam** as the camera.
 
+The Setup tab follows five steps: install the app, make ADB available, connect and authorize the phone, start the service, and enable the webcam. If macOS is waiting for approval, choose **Open Camera Extensions…**, then enable DroidDozeCam in **System Settings → General → Login Items & Extensions → Camera Extensions** (on older macOS versions, check **Privacy & Security**). Setup checks again when you return. If the webcam is ready but the preview still cannot find it, choose **Reopen App for Preview**, then turn on **Show preview** again. This refreshes the app's camera list while leaving the camera service running.
+
 The login service starts USB capture only while an app uses the camera and stops it when the last stream closes. The menu bar icon shows whether the service is ready, starting, streaming, reconnecting, or needs attention. Its menu also turns mirroring, background blur and the torch on and off, sets the phone zoom with a slider and switches between the front and back camera, without opening Settings. Closing the menu bar app does not stop the service.
 
 Use **Settings → Capture** to choose the phone camera, output size, frame rate and bitrate. With a phone connected, it also reads the available source sizes, frame rates, zoom range and H.264 encoders.

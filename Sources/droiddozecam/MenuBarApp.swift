@@ -209,7 +209,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     }
     private let store = CameraSettingsStore()
     private let setup: CameraSetup
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 548),
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 600),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let tabs = NSTabView(frame: .zero)
     private let showPreview = NSButton(checkboxWithTitle: "Show preview", target: nil, action: nil)
@@ -218,6 +218,9 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     private let readiness = NSStackView()
     private let setupHeading = NSTextField(labelWithString: "Checking setup…")
     private let setupGuidance = NSTextField(wrappingLabelWithString: "")
+    private let extensionSettings = NSButton(title: "Open Camera Extensions…", target: nil, action: nil)
+    private let reopenPreview = NSButton(title: "Reopen App for Preview", target: nil, action: nil)
+    private let setUp = NSButton(title: "Set Up Camera…", target: nil, action: nil)
     private let sizes: [VideoSize] = [.vga, .hd, .fullHD, .qhd, .ultraHD]
     /// The phone whose camera choice is shown and saved: the service's phone, else the one plugged in.
     private var activeSerial: String?
@@ -258,6 +261,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         setup.onStatusChanged = { [weak self] in self?.refreshReadiness() }
+        preview.onCameraMissing = { [weak self] in self?.refreshReadiness() }
 
         for (index, title) in ["480p", "720p", "1080p", "1440p", "4K (experimental)"].enumerated() {
             resolution.addItem(withTitle: title)
@@ -342,13 +346,20 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         readiness.alignment = .leading
         readiness.spacing = 12
         let refresh = NSButton(title: "Refresh", target: self, action: #selector(refreshReadiness))
-        let setUp = NSButton(title: "Set Up Camera…", target: self, action: #selector(setUpCamera))
+        setUp.target = self
+        setUp.action = #selector(setUpCamera)
         let restartService = NSButton(title: "Restart Service", target: self, action: #selector(restartCameraService))
         let download = NSButton(title: "Download ADB…", target: self, action: #selector(downloadADB))
         let choose = NSButton(title: "Choose Existing…", target: self, action: #selector(chooseADB))
         let remove = NSButton(title: "Remove Camera Setup…", target: self, action: #selector(removeCameraSetup))
-        let setupButtons = NSStackView(views: [setUp, refresh])
+        let setupButtons = NSStackView(views: [setUp, extensionSettings, reopenPreview, refresh])
         setupButtons.spacing = 10
+        extensionSettings.target = self
+        extensionSettings.action = #selector(openExtensionSettings)
+        extensionSettings.isHidden = true
+        reopenPreview.target = self
+        reopenPreview.action = #selector(reopenForPreview)
+        reopenPreview.isHidden = true
         let adbButtons = NSStackView(views: [download, choose])
         adbButtons.spacing = 10
         let maintenance = NSStackView(views: [restartService, remove])
@@ -429,6 +440,8 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
 
     /// The phone camera must not keep running behind a closed window, and Settings opens without it.
     func windowWillClose(_ notification: Notification) { setPreview(false) }
+
+    func windowDidBecomeKey(_ notification: Notification) { refreshReadiness() }
 
     private func addTab(_ title: String, views: [NSView]) {
         let item = NSTabViewItem(identifier: title)
@@ -572,6 +585,15 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
                 guard let self, self.readinessCheck == check else { return }
                 self.setupHeading.stringValue = report.ready ? "Ready for calls" : "Finish setup"
                 self.setupGuidance.stringValue = report.guidance
+                self.extensionSettings.isHidden = !(report.extensionState == .approvalRequired ||
+                    (report.extensionState == .unavailable && report.items[3].ready))
+                let reopen = self.preview.refreshCameraAvailability(systemCameraAvailable: report.extensionState == .available)
+                self.reopenPreview.isHidden = !reopen
+                self.setUp.isHidden = reopen || report.extensionState == .approvalRequired || report.extensionState == .restartRequired
+                if reopen {
+                    self.setupHeading.stringValue = report.ready ? "Webcam ready · refresh preview" : "Finish setup"
+                    self.setupGuidance.stringValue = report.guidance + " Reopen this app to refresh its preview camera list. The camera service keeps running."
+                }
                 for view in self.readiness.arrangedSubviews {
                     self.readiness.removeArrangedSubview(view)
                     view.removeFromSuperview()
@@ -582,15 +604,33 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
                     icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
                     let name = NSTextField(labelWithString: item.name)
                     name.font = .systemFont(ofSize: 13, weight: .medium)
-                    name.widthAnchor.constraint(equalToConstant: 70).isActive = true
+                    name.widthAnchor.constraint(equalToConstant: 85).isActive = true
                     let detail = NSTextField(wrappingLabelWithString: item.detail)
                     detail.textColor = .secondaryLabelColor
-                    detail.widthAnchor.constraint(equalToConstant: 350).isActive = true
+                    detail.widthAnchor.constraint(equalToConstant: 335).isActive = true
                     let line = NSStackView(views: [icon, name, detail])
                     line.spacing = 10
                     line.alignment = .centerY
                     self.readiness.addArrangedSubview(line)
                 }
+            }
+        }
+    }
+
+    @objc private func openExtensionSettings() { setup.openExtensionSettings() }
+
+    @objc private func reopenForPreview() {
+        setPreview(false)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    let alert = NSAlert()
+                    alert.messageText = "Could not reopen DroidDozeCam"
+                    alert.informativeText = error.localizedDescription
+                    alert.runModal()
+                } else { NSApplication.shared.terminate(nil) }
             }
         }
     }
