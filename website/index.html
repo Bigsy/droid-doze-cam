@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090b1d">
+  <title>DroidDozeCam — An Android webcam for your Mac</title>
+  <meta name="description" content="Turn your Android phone into a Mac webcam over USB, even when the phone is locked and the screen is off. Free, open source and processed locally.">
+  <meta property="og:title" content="DroidDozeCam — Screen off. Camera on.">
+  <meta property="og:description" content="Use your Android phone as a Mac webcam over USB. No Android app required.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/app-icon.png">
+  <link rel="apple-touch-icon" href="assets/app-icon.png">
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+  <noscript><style>.try, .demo { display: none; }</style></noscript>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="assets/app-icon.png" width="44" height="44" alt="">DroidDozeCam</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#setup">Setup</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="github" href="https://github.com/Bigsy/droid-doze-cam"><img src="assets/github.svg" width="20" height="20" alt="">GitHub</a>
+  </header>
+  <main id="main">
+    <div class="night">
+      <section class="hero wrap" aria-labelledby="headline">
+        <div class="hero-copy">
+          <div class="badge">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M20.8 14A9.6 9.6 0 0 1 10 3.2 9.2 9.2 0 1 0 20.8 14Z"/><path d="M17 3v6m-3-3h6"/></svg>
+            Free &amp; open source
+          </div>
+          <h1 id="headline">Screen off.<br><span>Camera on.</span></h1>
+          <p>Use your Android phone as a Mac webcam, even with the phone locked. Think Continuity Camera for Android, over USB.</p>
+          <div class="actions">
+            <a class="download" href="https://github.com/Bigsy/droid-doze-cam/releases/latest/download/DroidDozeCam-macos-arm64.dmg">
+              <img src="assets/apple.svg" width="22" height="22" alt="">Download for Mac
+            </a>
+            <a class="try" href="#demo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8.5 15.5 12 10 15.5Z" fill="currentColor" stroke-width="1.2"/></svg>
+              Try the demo
+            </a>
+          </div>
+          <div class="requirements">
+            <a href="https://github.com/Bigsy/droid-doze-cam/releases/latest"><span id="version">v0.1.2</span> preview</a>
+            <span>macOS 13+</span><span>Apple silicon</span>
+          </div>
+        </div>
+        <div class="scene" role="img" aria-label="An Android phone with its screen off, connected by USB to a Mac showing a woman smiling on a video call.">
+          <img class="camera-view" src="assets/video-call.webp" fetchpriority="high" alt="" width="1672" height="941">
+          <img class="devices" src="assets/devices.svg" alt="" width="800" height="560">
+        </div>
+      </section>
+      <section class="features wrap" id="features" aria-label="Features">
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4"/><path d="M14 26h4M13 5h6"/></svg>
+          <h2>No phone app</h2>
+          <p>Enable USB debugging once. No Android install or root required.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 5 6v8c0 7 3.8 12.1 11 16 7.2-3.9 11-9 11-16V6Z"/><path d="m11.5 15.5 3 3 6-6"/></svg>
+          <h2>Private by design</h2>
+          <p>Your Mac processes the video locally. No cloud relay or recording.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="7" width="19" height="18" rx="4"/><path d="m21 13 7-4a1 1 0 0 1 2 1v12a1 1 0 0 1-2 1l-7-4"/></svg>
+          <h2>Up to 1080p at 60 fps</h2>
+          <p>Your Mac uses hardware decoding for smooth video.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 2 4 18h10l-1 12 15-17H17Z"/></svg>
+          <h2>Automatic start &amp; stop</h2>
+          <p>The camera runs only while an app or preview is using it.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="demo wrap" id="demo" aria-labelledby="demo-title">
+      <div class="demo-copy">
+        <span class="eyebrow">Interactive demo</span>
+        <h2 id="demo-title">Let your phone doze.</h2>
+        <p>Lock the phone and watch the call stay live. Then try the zoom, blur and pause controls from the Mac menu bar.</p>
+        <div class="controls">
+          <button type="button" role="switch" aria-checked="false" id="sleep">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A10 10 0 0 1 11 3 9 9 0 1 0 21 13Z"/></svg>
+            Lock phone<span class="switch"></span>
+          </button>
+          <button type="button" role="switch" aria-checked="false" id="blur">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9" stroke-dasharray="1 3"/></svg>
+            Background blur<span class="switch"></span>
+          </button>
+          <button type="button" role="switch" aria-checked="false" id="pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
+            Pause camera<span class="switch"></span>
+          </button>
+          <label for="zoom">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/></svg>
+            Zoom
+            <input type="range" id="zoom" min="1" max="2" step="0.1" value="1">
+            <output for="zoom">1.0×</output>
+          </label>
+        </div>
+      </div>
+      <figure>
+        <div class="simulation">
+          <div class="window">
+            <div class="titlebar">
+              <span aria-hidden="true"></span>DroidDozeCam
+              <strong id="status" role="status">Live</strong>
+            </div>
+            <div class="feed">
+              <div class="picture">
+                <img src="assets/video-call.webp" width="1672" height="941" alt="Simulated webcam view of a woman wearing earbuds, with a bookshelf and plant behind her">
+              </div>
+              <span class="paused">Camera paused</span>
+            </div>
+          </div>
+          <div class="phone" aria-hidden="true">
+            <div class="wallpaper">10:08</div>
+          </div>
+        </div>
+        <figcaption>Simulated call · Your camera stays off</figcaption>
+      </figure>
+    </section>
+
+    <section id="setup" aria-labelledby="setup-title">
+      <div class="wrap">
+        <span class="eyebrow">One-time setup</span>
+        <h2 id="setup-title">From phone to webcam.</h2>
+        <p>You’ll need an Apple silicon Mac with macOS 13 or later, an Android 12+ phone and a USB data cable.</p>
+        <ol class="steps">
+          <li>
+            <h3>Install on your Mac</h3>
+            <p>Open the <a href="https://github.com/Bigsy/droid-doze-cam/releases/latest/download/DroidDozeCam-macos-arm64.dmg">signed and notarized DMG</a>. Drag DroidDozeCam into Applications, then launch it from there.</p>
+            <p>In <b>Settings → Setup</b>, choose <b>Download ADB…</b> and accept Google’s terms, or select your existing ADB installation.</p>
+          </li>
+          <li>
+            <h3>Connect your Android</h3>
+            <p>In <b>Settings → About phone</b>, tap <b>Build number</b> seven times. Find <b>Developer options</b> and enable <a href="https://developer.android.com/studio/debug/dev-options">USB debugging</a>.</p>
+            <p>Plug in the cable, unlock your phone and approve your Mac. Debugging grants access beyond the camera, so only authorize a Mac you trust.</p>
+          </li>
+          <li>
+            <h3>Choose your camera</h3>
+            <p>Back in <b>Setup</b>, select <b>Set Up Camera…</b> and approve the camera extension when macOS asks.</p>
+            <p>Select <b>DroidDozeCam</b> in your video app. Point the phone at you, lock it and start your call.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+    <section class="faq wrap" id="faq" aria-labelledby="faq-title">
+      <div>
+        <span class="eyebrow">FAQ</span>
+        <h2 id="faq-title">Good to know.</h2>
+        <a href="https://github.com/Bigsy/droid-doze-cam#troubleshooting">Troubleshooting guide</a>
+      </div>
+      <div class="questions">
+        <details>
+          <summary>Will it work with my phone locked?</summary>
+          <p>Screen-off capture has been tested on a Samsung Galaxy S23 Ultra with Photo Booth and Google Meet in Chrome on earlier builds. Android 12 or later is required. Other phones and firmware can behave differently. You’ll need to unlock once to authorize your Mac.</p>
+          <a href="https://github.com/Bigsy/droid-doze-cam/blob/main/docs/VERIFICATION.md">Device and build checks</a>
+        </details>
+        <details>
+          <summary>How does it compare with Continuity Camera?</summary>
+          <p>Apple’s <a href="https://support.apple.com/en-us/102546">Continuity Camera</a> lets you use an iPhone as a Mac webcam. DroidDozeCam is an independent app for Android that sends video over a USB data cable. It doesn’t require an iPhone, an Apple account or Wi-Fi.</p>
+        </details>
+        <details>
+          <summary>What does USB debugging do?</summary>
+          <p>Android Debug Bridge (ADB) lets an authorized Mac run commands on your phone. DroidDozeCam uses it to run temporary camera helpers, which it removes on normal shutdown. No Android app is installed. On Samsung, look under <b>About phone → Software information</b> to find Build number.</p>
+          <a href="https://developer.android.com/tools/adb#Enabling">Android’s ADB guide</a>
+        </details>
+        <details>
+          <summary>When is the camera active?</summary>
+          <p>It starts when an app requests video, including the Settings preview. It stops when the last stream closes. Quitting the menu bar app leaves the camera service running. Choose <b>Pause Camera</b> to stop capture and send black frames until you resume.</p>
+        </details>
+        <details>
+          <summary>Does it record video or use my microphone?</summary>
+          <p>DroidDozeCam processes video locally without recording or uploading it. The app you call with controls what it records and shares. Choose your Mac’s microphone or a headset separately for audio.</p>
+          <a href="https://github.com/Bigsy/droid-doze-cam/blob/main/SECURITY.md">Security and privacy</a>
+        </details>
+        <details>
+          <summary>Can I change lenses and picture quality?</summary>
+          <p>Switch between front and rear cameras, adjust zoom or toggle the torch from the menu bar. Settings also offers rotation, mirroring, cropping, and manual focus, exposure and white balance on compatible cameras.</p>
+          <p>The default is 1080p at up to 60 fps. The actual rate depends on your phone, USB connection and video app.</p>
+        </details>
+        <details>
+          <summary>How do I update or uninstall it?</summary>
+          <p>Use <b>Check for Updates…</b> in the menu bar, or opt in to daily checks in Settings. To uninstall, choose <b>Settings → Setup → Remove Camera Setup…</b> and follow the prompts before removing the app from Applications.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="assets/app-icon.png" alt="" width="36" height="36">DroidDozeCam</a>
+    <a href="https://github.com/Bigsy/droid-doze-cam/releases">Releases</a>
+    <a href="https://github.com/Bigsy/droid-doze-cam/blob/main/LICENSE">MIT license</a>
+    <a href="https://github.com/Bigsy/droid-doze-cam">GitHub</a>
+  </footer>
+</body>
+</html>

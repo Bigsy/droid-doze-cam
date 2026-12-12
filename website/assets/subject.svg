@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 941" preserveAspectRatio="none">
+  <!-- Keep the caller in focus while blurring the room behind her. -->
+  <filter id="soft">
+    <feGaussianBlur stdDeviation="7"/>
+  </filter>
+  <path fill="white" filter="url(#soft)" d="
+    M265 982 L415 759 Q452 694 537 680 L735 614 L759 602
+    Q748 573 715 540 L684 464 Q643 427 636 330
+    Q609 300 593 365 Q578 258 628 201 Q643 122 706 116
+    Q771 24 865 57 Q989 36 1020 110 Q1080 139 1058 248
+    Q1097 308 1057 356 L1044 450 Q1037 507 999 554 L1005 594
+    Q1039 590 1105 630 L1232 651 Q1299 657 1335 716 L1480 982Z"/>
+</svg>

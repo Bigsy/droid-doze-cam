@@ -2,6 +2,8 @@
 
 **Use your Android phone as a Mac webcam—even while the phone is locked and its screen is off.**
 
+[Website and interactive demo](https://bigsy.github.io/droid-doze-cam/) · [Download for Mac](https://github.com/Bigsy/droid-doze-cam/releases/latest/download/DroidDozeCam-macos-arm64.dmg)
+
 **No app to install on your phone. No root.** Enable USB debugging once, authorize your Mac, and connect a USB data cable. After that, you can leave the phone locked: opening **DroidDozeCam** in a Mac video app starts the camera; closing the last camera stream stops it.
 
 DroidDozeCam is a macOS menu bar app. Video travels over USB and is processed locally on your Mac. It provides video only, with no microphone, recording, or cloud relay built into the app.

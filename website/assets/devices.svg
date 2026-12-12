@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
+  <defs>
+    <linearGradient id="machined">
+      <stop stop-color="#494b61"/><stop offset=".01" stop-color="#d0d2e1"/>
+      <stop offset=".05" stop-color="#797c91"/><stop offset=".5" stop-color="#b5b7ca"/>
+      <stop offset=".93" stop-color="#878999"/><stop offset=".99" stop-color="#dadbea"/>
+      <stop offset="1" stop-color="#626575"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".8" y2="1">
+      <stop stop-color="#8185b1"/><stop offset=".23" stop-color="#e2e1ff"/>
+      <stop offset=".48" stop-color="#565570"/><stop offset=".74" stop-color="#9d9abb"/>
+      <stop offset="1" stop-color="#4a4961"/>
+    </linearGradient>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#6d6b82"/><stop offset="1" stop-color="#272636"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".55" y2="1">
+      <stop stop-color="#151624"/><stop offset=".32" stop-color="#222333"/>
+      <stop offset=".33" stop-color="#10111b"/><stop offset=".86" stop-color="#050609"/>
+      <stop offset="1" stop-color="#0b0b12"/>
+    </linearGradient>
+    <linearGradient id="wire" x2="0" y2="1">
+      <stop stop-color="#404056"/><stop offset=".4" stop-color="#a29dbc"/>
+      <stop offset=".84" stop-color="#bbb7ce"/><stop offset="1" stop-color="#736c92"/>
+    </linearGradient>
+    <radialGradient id="shade">
+      <stop stop-opacity=".95"/><stop offset=".8" stop-opacity=".65"/><stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <path id="lead" d="M143 499C147 555 332 548 327 510C323 480 221 496 192 466"/>
+  </defs>
+
+  <ellipse fill="url(#shade)" cx="445" cy="475" rx="355" ry="15"/>
+  <ellipse fill="url(#shade)" cx="149" cy="497" rx="142" ry="19"/>
+  <!-- Display bezel. The opening exposes the photo underneath. -->
+  <path fill="#07070a" stroke="url(#edge)" stroke-width="2.5" fill-rule="evenodd"
+        d="M155 449V86Q155 62 179 62H723Q747 62 747 86V449Z
+           M168 429H734V87Q734 75 722 75H180Q168 75 168 87Z"/>
+  <path d="M401 74Q407 74 407 80V86Q407 92 414 92H488Q495 92 495 86V80Q495 74 501 74" fill="#07070a"/>
+  <circle cx="451" cy="81" r="4.2" fill="#12121a"/>
+  <circle cx="451" cy="81" r="2.1" fill="#22294a"/>
+  <rect x="157" y="431" width="588" height="18" fill="#19191e"/>
+  <!-- Viewfinder and camera status -->
+  <g fill="none" stroke="white" stroke-opacity=".8" stroke-width="2.4" stroke-linecap="round">
+    <path d="M191 126v-23q0-5 5-5h23M683 98h23q5 0 5 5v23M711 378v23q0 5-5 5h-23"/>
+  </g>
+  <rect x="400" y="371" width="102" height="38" rx="19" fill="#0c0b15" opacity=".82"/>
+  <circle cx="425" cy="390" r="5.4" fill="#60eda6"/>
+  <text x="441" y="397" font-family="Helvetica,Arial,sans-serif" font-size="19" font-weight="600" letter-spacing="1.4" fill="white">LIVE</text>
+
+  <!-- Aluminum deck -->
+  <path d="M104 449H798V460Q797 473 766 473H136Q105 473 104 460Z" fill="url(#base)"/>
+  <path d="M104 449H798V457Q798 462 791 462H111Q104 462 104 457Z" fill="url(#machined)"/>
+  <path d="M104 449H798" stroke="#ede9ff" stroke-width="1.4"/>
+  <path d="M390 449H512Q510 458 500 458H402Q392 458 390 449" fill="url(#base)"/>
+
+  <!-- USB cable and strain relief -->
+  <g fill="none" stroke-linecap="round">
+    <use href="#lead" transform="translate(0 6)" stroke="black" stroke-opacity=".48" stroke-width="11"/>
+    <use href="#lead" stroke="url(#wire)" stroke-width="9"/>
+    <use href="#lead" transform="translate(0 -2)" stroke="white" stroke-opacity=".32" stroke-width="2"/>
+  </g>
+  <g transform="rotate(-7 120 310)">
+    <rect x="115" y="492" width="10" height="14" fill="#9999b6" rx="2"/>
+    <rect x="107" y="473" width="26" height="25" rx="4" fill="url(#machined)"/>
+    <!-- Screen-off phone, metal body and side buttons -->
+    <rect x="201" y="209" width="5" height="51" rx="2" fill="url(#edge)"/>
+    <rect x="201" y="278" width="5" height="31" rx="2" fill="url(#edge)"/>
+    <rect x="37" y="138" width="166" height="343" rx="29" fill="#09090e" stroke="url(#edge)" stroke-width="4"/>
+    <rect x="41" y="142" width="158" height="335" rx="25" fill="url(#glass)" stroke="#40404e" stroke-width=".75"/>
+    <circle cx="120" cy="156" r="6.4" fill="#050509" stroke="#292936" stroke-width="1"/>
+    <circle cx="120" cy="156" r="3.5" fill="#14172a"/>
+    <circle cx="119" cy="155" r="1" fill="#453f79"/>
+  </g>
+  <!-- Three hand-lettered sleep marks -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M45 117l12-3-9 15 14-3" stroke="#958cdc" stroke-width="3.6"/>
+    <path d="M66 88l20-4-15 24 21-4" stroke="#b2a5fb" stroke-width="4.8"/>
+    <path d="M91 47l30-7-23 39 33-8" stroke="#d4c8ff" stroke-width="6.5"/>
+  </g>
+</svg>
