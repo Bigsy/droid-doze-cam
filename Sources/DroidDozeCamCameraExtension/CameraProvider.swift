@@ -55,6 +55,8 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
     private var pacer = FramePacer()
     private var pacedEmit: DispatchSourceTimer?
     private var lastErrorLog: Double = 0
+    private static let countProperty = CMIOExtensionProperty(rawValue: "4cc_\(Constants.outputCountCode)_glob_0000")
+    private var framesSent: UInt64 = 0
     private static let demandProperty = CMIOExtensionProperty(rawValue: Constants.demandPropertyName)
     init(owner: CameraProvider) throws {
         self.owner = owner; renderer = try FrameRenderer(size: .hd)
@@ -66,10 +68,14 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
         input = try CameraStream(device: self, sink: true)
         try device.addStream(output.stream); try device.addStream(input.stream)
     }
-    var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel, Self.demandProperty] }
+    var availableProperties: Set<CMIOExtensionProperty> { [.deviceTransportType, .deviceModel, Self.demandProperty, Self.countProperty] }
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionDeviceProperties {
         let p = CMIOExtensionDeviceProperties(dictionary: [:]); p.transportType = kIOAudioDeviceTransportTypeVirtual
         p.model = "\(Constants.cameraName) Video Bridge"
+        if properties.contains(Self.countProperty) {
+            let count = owner.sync { String(framesSent) }
+            p.setPropertyState(CMIOExtensionPropertyState<AnyObject>(value: count as NSString), forProperty: Self.countProperty)
+        }
         if properties.contains(Self.demandProperty) { p.setPropertyState(demandState(owner.sync { sourceUsers > 0 }), forProperty: Self.demandProperty) }
         return p
     }
@@ -80,6 +86,10 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
             let replacement = try FrameRenderer(size: size)
             _ = try replacement.black()
             renderer = replacement; converted = nil; convertedGeneration = .max
+        }
+        if duration != output.duration {
+            cancelPacedEmit()
+            pacer = FramePacer()
         }
         if sourceUsers > 0 { scheduleSource(duration: duration) }
     }
@@ -124,7 +134,7 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
     func stopOutput() {
         sourceUsers = max(0, sourceUsers - 1)
         if sourceUsers == 0 {
-            sourceTimer?.cancel(); sourceTimer = nil; converted = nil; convertedGeneration = .max
+            sourceTimer?.cancel(); sourceTimer = nil; latest = nil; converted = nil; convertedGeneration = .max
             cancelPacedEmit(); pacer = FramePacer()
             publishDemand(false)
         }
@@ -150,7 +160,8 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
                 let ns = clock.next(hostNanoseconds: Int64(VideoFrames.nanoseconds(VideoFrames.now)))
                 let sample = try VideoFrames.sample(pixel, time: CMTime(value: ns, timescale: 1_000_000_000), duration: output.duration)
                 output.stream.send(sample, discontinuity: [], hostTimeInNanoseconds: UInt64(ns))
-                pacer.emitted(now: ProcessInfo.processInfo.systemUptime)
+                framesSent &+= 1
+                pacer.emitted(now: ProcessInfo.processInfo.systemUptime, period: output.duration.seconds)
                 cancelPacedEmit()
             } catch { report(error) }
         }
@@ -180,18 +191,18 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
         guard sinkUsers > 0, generation == sinkGeneration else { return }
         input.stream.consumeSampleBuffer(from: client) { [weak self] sample, sequence, _, hasMore, error in
             guard let self else { return }
-            self.owner.workQueue.async {
+            self.owner.workQueue.async { [self] in
                 guard self.sinkUsers > 0, generation == self.sinkGeneration else { return }
                 if let sample, let pixel = CMSampleBufferGetImageBuffer(sample) {
                     let size = VideoSize.supported[self.input.activeIndex]
                     let age = CMTimeSubtract(VideoFrames.now, CMSampleBufferGetPresentationTimeStamp(sample)).seconds
                     // Bound dimensions, require our advertised format, reject old queued samples after stalls.
-                    if CVPixelBufferGetWidth(pixel) == size.width, CVPixelBufferGetHeight(pixel) == size.height,
+                    if self.sourceUsers > 0, CVPixelBufferGetWidth(pixel) == size.width, CVPixelBufferGetHeight(pixel) == size.height,
                        CVPixelBufferGetPixelFormatType(pixel) == VideoFrames.pixelFormat,
                        age.isFinite, age >= -0.25, age <= Constants.staleFrameSeconds {
                         self.latest = pixel; self.latestArrival = ProcessInfo.processInfo.systemUptime - max(0, age)
                         self.latestGeneration &+= 1
-                        if self.sourceUsers > 0 { self.frameArrived() }
+                        self.frameArrived()
                     }
                     self.input.stream.notifyScheduledOutputChanged(CMIOExtensionScheduledOutput(
                         sequenceNumber: sequence, hostTimeInNanoseconds: VideoFrames.nanoseconds(VideoFrames.now)))

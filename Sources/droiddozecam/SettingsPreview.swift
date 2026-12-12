@@ -167,6 +167,8 @@ final class SettingsPreview: NSView {
             return
         }
         switch status.state {
+        case .paused, .pausedInUse: show("Camera paused. Choose Resume Camera in the menu bar.")
+        case .extensionUnavailable: show(status.detail)
         case .idle: show("Starting the phone camera…")
         case .starting: show("Starting \(status.detail)…")
         case .streaming: show("")

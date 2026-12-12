@@ -15,11 +15,15 @@ Upstream license: Apache License 2.0
 Copyright: Genymobile and scrcpy contributors; see the upstream source notices.
 License text: https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE
 
-This repository does not include the scrcpy server binary or copy its Java implementation. The public release script downloads the official release asset, verifies its SHA-256, and bundles it with the matching Apache-2.0 license in the signed app. Source builds can still use the optional setup script to download it separately. The expected server hash is:
+The full scrcpy server binary is downloaded separately. The public release script downloads the official release asset, verifies its SHA-256, and bundles it with the matching Apache-2.0 license in the signed app. Source builds can still use the optional setup script to download it separately. The expected server hash is:
 
 `764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`
 
 The Swift receiver implements the documented, version-pinned binary protocol. The release app includes `scrcpy-LICENSE.txt` and this notice. The MIT license on DroidDozeCam does not relicense scrcpy.
+
+### Camera controls helper
+
+`assets/camera-controls.jar` includes modified versions of scrcpy 5.0.1's `CameraCapture` and `LogUtils` classes and their generated inner classes. DroidDozeCam adds Camera2 request configuration and capability reporting. These classes retain the [Apache 2.0 license](android/LICENSE-scrcpy.txt) and upstream attribution above. The [build script](android/build-controls.py) applies the modifications to pinned upstream sources. The Robolectric Android platform jar and D8 are build tools only.
 
 ## Android Platform-Tools / ADB (user download)
 

@@ -16,6 +16,7 @@ def write_plist(path, value):
         plistlib.dump(value, handle, sort_keys=True)
 
 
+CONTROLS_SHA256 = "f9a17b99363bee74a79223a755e7195a8198746dc05d4551a5f9f70abe772865"
 SCRCPY_VERSION = "5.0.1"
 SCRCPY_SHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
 SCRCPY_LICENSE_SHA256 = "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0"
@@ -41,7 +42,7 @@ def assemble(output, binary_dir, team, bundle_id, build_number, scrcpy_server=No
     group = team + "." + bundle_id
     extension = app / "Contents/Library/SystemExtensions" / (ext_id + ".systemextension")
     common = {"CFBundleDevelopmentRegion": "en", "CFBundleInfoDictionaryVersion": "6.0",
-              "CFBundleShortVersionString": "0.1.1", "CFBundleVersion": build_number,
+              "CFBundleShortVersionString": "0.1.2", "CFBundleVersion": build_number,
               "LSMinimumSystemVersion": "13.0", "NSHumanReadableCopyright": "Copyright 2026 DroidDozeCam contributors; upstream notices in LICENSE.txt"}
     host_info = dict(common, CFBundleIdentifier=bundle_id, CFBundleName="DroidDozeCam", CFBundleDisplayName="DroidDozeCam",
                      CFBundleExecutable="droiddozecam", CFBundlePackageType="APPL", CFBundleIconFile="DroidDozeCam.icns", LSUIElement=True,
@@ -69,6 +70,7 @@ def assemble(output, binary_dir, team, bundle_id, build_number, scrcpy_server=No
     sparkle_updates.configure(app / "Contents/Info.plist", os.environ)
     icon = pathlib.Path(__file__).resolve().parent.parent / "assets/DroidDozeCam.icns"
     shutil.copy2(icon, app / "Contents/Resources/DroidDozeCam.icns")
+    checked_copy(root / "assets/camera-controls.jar", app / "Contents/Resources/camera-controls.jar", CONTROLS_SHA256)
     if (scrcpy_server is None) != (scrcpy_license is None):
         raise ValueError("Provide both the scrcpy server and its license")
     if scrcpy_server is not None:

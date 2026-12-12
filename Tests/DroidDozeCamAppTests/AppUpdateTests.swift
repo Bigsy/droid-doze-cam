@@ -15,12 +15,14 @@ final class AppUpdateTests: XCTestCase {
         try await fixture { directory in
             let maintenance = AppUpdateMaintenance(directory: directory)
             let status = ServiceStatusFile(directory: directory)
-            for state in [ServiceStatus.State.starting, .streaming, .reconnecting, .problem] {
+            for state in [ServiceStatus.State.starting, .streaming, .reconnecting, .problem, .pausedInUse] {
                 try status.publish(ServiceStatus(state: state, detail: "fixture"))
                 XCTAssertThrowsError(try maintenance.requireIdle())
             }
-            try status.publish(ServiceStatus(state: .idle, detail: "fixture"))
-            XCTAssertNoThrow(try maintenance.requireIdle())
+            for state in [ServiceStatus.State.idle, .extensionUnavailable, .paused] {
+                try status.publish(ServiceStatus(state: state, detail: "fixture"))
+                XCTAssertNoThrow(try maintenance.requireIdle())
+            }
             try status.publish(ServiceStatus(state: .streaming, detail: "stale", pid: 999999))
             XCTAssertNoThrow(try maintenance.requireIdle())
         }

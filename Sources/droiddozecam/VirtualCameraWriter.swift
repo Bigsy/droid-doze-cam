@@ -65,7 +65,14 @@ final class VirtualCameraWriter {
     static func demand() -> Bool? {
         guard let device = try? findDevice() else { return nil }
         let selector = Constants.demandPropertyCode.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        return CMIOProperties.string(device, selector) == "1"
+        guard let value = CMIOProperties.string(device, selector), value == "1" || value == "0" else { return nil }
+        return value == "1"
+    }
+    /// Older camera extensions do not report their sent-frame counter.
+    static func framesSent() -> UInt64? {
+        guard let device = try? findDevice() else { return nil }
+        let selector = Constants.outputCountCode.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        return CMIOProperties.string(device, selector).flatMap(UInt64.init)
     }
     /// The frame rate a Mac app set on the camera's source stream (direction 1), or nil when it cannot be read.
     /// Apps set it before they start streaming; without an app it still holds the last app's rate.

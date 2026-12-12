@@ -13,6 +13,7 @@ public struct FramePacer {
     /// The share of the app's frame period that must pass between two frames.
     public static let minimumSpacing = 0.8
     private var lastEmit = 0.0
+    private var nominal = 0.0
     private var waiting = false
 
     public init() {}
@@ -22,7 +23,7 @@ public struct FramePacer {
     /// before the repeat timer is due. Returns nil while an earlier frame is already waiting; the newest
     /// frame goes out in its place.
     public mutating func frameArrived(now: Double, period: Double) -> Action? {
-        let wait = lastEmit + period * Self.minimumSpacing - now
+        let wait = nominal + period * Self.minimumSpacing - now
         if wait <= 0 { return .emit }
         if waiting { return nil }
         waiting = true
@@ -38,8 +39,14 @@ public struct FramePacer {
     /// The repeating timer fired. It repeats a frame once the producer has been quiet for longer than a
     /// frame, and sends black at the full rate when there is no producer frame.
     public func repeatDue(now: Double, period: Double, hasFrame: Bool) -> Bool {
-        now - lastEmit >= period * (hasFrame ? 1.5 : Self.minimumSpacing)
+        hasFrame ? now - lastEmit >= period * 1.5 : now - nominal >= period * Self.minimumSpacing
     }
 
-    public mutating func emitted(now: Double) { lastEmit = now; waiting = false }
+    public mutating func emitted(now: Double, period: Double) {
+        // An early delivery borrows from the next interval. Never compound that
+        // allowance when the phone runs faster than the negotiated output.
+        nominal = max(now, nominal + period)
+        lastEmit = now
+        waiting = false
+    }
 }

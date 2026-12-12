@@ -13,6 +13,7 @@ final class H264Decoder {
     private var format: CMVideoFormatDescription?
     private var needsConfiguration = true
     private var waitingForIDR = true
+    private(set) var hardwareAccelerated: Bool?
     private let requireHardware: Bool
     private let onFrame: (CVPixelBuffer) -> Void
     private let decodeError = LatestValue<OSStatus>()
@@ -63,6 +64,7 @@ final class H264Decoder {
         var hardware: Unmanaged<CFTypeRef>?
         _ = VTSessionCopyProperty(created,key:kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,allocator:kCFAllocatorDefault,valueOut:&hardware)
         let accelerated = (hardware?.takeRetainedValue() as? NSNumber)?.boolValue ?? false
+        hardwareAccelerated = hardware == nil ? nil : accelerated
         log("H.264 decoder: \(accelerated ? "hardware" : "software fallback"), \(dimensions.width)x\(dimensions.height).")
         if requireHardware && !accelerated { throw DroidDozeCamError.message("Hardware decoding was required but is unavailable.") }
     }

@@ -29,12 +29,38 @@ struct AndroidTools {
         let prefix = ["-s", device.serial]
         _ = try ProcessRunner.run(adb, prefix + ["push", server, remote], timeout: 20, cancellation: cancellation)
         defer { _ = try? ProcessRunner.run(adb, prefix + ["shell", "rm", "-f", remote], timeout: 3, allowFailure: true) }
-        let output = try ProcessRunner.run(adb, prefix + ["shell", "CLASSPATH=\(remote)", "app_process", "/",
-            "com.genymobile.scrcpy.Server", Constants.scrcpyVersion, "list_cameras=true", "list_camera_sizes=true", "list_encoders=true", "audio=false"], timeout: 20, cancellation: cancellation).text
+        func list(_ classPath: String) throws -> String {
+            try ProcessRunner.run(adb, prefix + ["shell", "CLASSPATH=\(classPath)", "app_process", "/",
+                "com.genymobile.scrcpy.Server", Constants.scrcpyVersion, "list_cameras=true", "list_camera_sizes=true",
+                "list_encoders=true", "audio=false"], timeout: 20, cancellation: cancellation).text
+        }
+        let output: String
+        if let controls = try Self.controlsPath() {
+            let overlay = remote + ".controls.jar"
+            defer { _ = try? ProcessRunner.run(adb, prefix + ["shell", "rm", "-f", overlay], timeout: 3, allowFailure: true) }
+            do {
+                _ = try ProcessRunner.run(adb, prefix + ["push", controls, overlay], timeout: 10, cancellation: cancellation)
+                output = try list("\(overlay):\(remote)")
+            } catch {
+                if cancellation?.isCancelled == true { throw error }
+                log("Extra camera controls unavailable. Listing standard modes.")
+                output = try list(remote)
+            }
+        } else { output = try list(remote) }
         let cameras = AndroidCameraInfo.parse(output)
         guard !cameras.isEmpty else { throw Self.noCameras }
         return (device, cameras, AndroidVideoEncoder.parse(output))
     }
+    static func controlsPath() throws -> String? {
+        guard let url = Bundle.main.url(forResource: "camera-controls", withExtension: "jar") else { return nil }
+        let data = try Data(contentsOf: url)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard digest == Constants.controlsSHA256 else {
+            throw DroidDozeCamError.message("Camera controls checksum mismatch. Reinstall DroidDozeCam.")
+        }
+        return url.path
+    }
+
     static func serverPath(_ c: Configuration) throws -> String {
         var candidates: [String] = []
         if let path = c.serverPath { candidates = [(path as NSString).expandingTildeInPath] }
@@ -123,32 +149,70 @@ final class LiveCameraControl: @unchecked Sendable {
 final class AndroidCapture: CaptureSource {
     private enum Stage { case connected, streaming }
     private let control: LiveCameraControl?
-    init(control: LiveCameraControl? = nil) { self.control = control }
+    struct VideoInfo {
+        let source: String
+        let decoder: String
+        let fallback: Bool
+    }
+    private let videoInfo: LatestValue<VideoInfo>
+    private struct StartupFailure: Error {
+        let cause: Error
+    }
+    init(control: LiveCameraControl?, videoInfo: LatestValue<VideoInfo>) {
+        self.control = control
+        self.videoInfo = videoInfo
+    }
 
     func run(configuration original: Configuration, cancellation: Cancellation, onFrame: @escaping (CVPixelBuffer) -> Void) throws {
         var c = original
         // Zoom and torch may have changed on the running capture; a reconnect starts from them.
         if let values = control?.values { c.cameraZoom = values.zoom; c.cameraTorch = values.torch }
-        guard let control, let serial = c.serial, !LiveCameraControl.isDisabled(for: serial) else {
-            return try stream(c, control: nil, cancellation: cancellation, onFrame: onFrame)
-        }
-        var connected = false, streamed = false
-        do {
-            try stream(c, control: control, cancellation: cancellation, onFrame: onFrame) { stage in
-                if stage == .connected { connected = true } else { streamed = true; LiveCameraControl.recordSuccess(for: serial) }
+        let attempts = control == nil ? [c] : c.cameraAttempts
+        for (index, attempt) in attempts.enumerated() {
+            if cancellation.isCancelled { return }
+            if index > 0 {
+                log("Retrying the same camera at \(attempt.androidSize ?? attempt.size), \(attempt.fps) fps.")
             }
-        } catch {
-            // The phone answered but sent no video with the control channel open. Start once without
-            // it; if that streams, the failure counts towards skipping the channel on this phone.
-            guard connected, !streamed, !cancellation.isCancelled else { throw error }
-            log("No video with live camera controls (\(error.localizedDescription)); starting without them.")
-            try stream(c, control: nil, cancellation: cancellation, onFrame: onFrame) { stage in
-                if stage == .streaming { LiveCameraControl.recordFailure(for: serial) }
+            do {
+                return try start(attempt, fallback: index > 0, cancellation: cancellation, onFrame: onFrame)
+            } catch let failure as StartupFailure {
+                if index == attempts.count - 1 || cancellation.isCancelled { throw failure.cause }
+                log("Camera mode failed before the first frame: \(failure.cause.localizedDescription)")
             }
         }
     }
 
-    private func stream(_ c: Configuration, control: LiveCameraControl?, cancellation: Cancellation,
+    private func start(_ c: Configuration, fallback: Bool, cancellation: Cancellation,
+                       onFrame: @escaping (CVPixelBuffer) -> Void) throws {
+        let channel = c.serial.map { LiveCameraControl.isDisabled(for: $0) } == true ? nil : control
+        var connected = false, streamed = false
+        func attempt(_ channel: LiveCameraControl?) throws {
+            connected = false
+            do {
+                try stream(c, control: channel, fallback: fallback, cancellation: cancellation, onFrame: onFrame) { stage in
+                    if stage == .connected { connected = true; return }
+                    streamed = true
+                    if let serial = c.serial {
+                        if channel != nil { LiveCameraControl.recordSuccess(for: serial) }
+                        else if self.control != nil && !LiveCameraControl.isDisabled(for: serial) {
+                            LiveCameraControl.recordFailure(for: serial)
+                        }
+                    }
+                }
+            } catch {
+                // Only retry a mode when the server answered and never produced a decoded frame.
+                guard connected, !streamed, !cancellation.isCancelled else { throw error }
+                throw StartupFailure(cause: error)
+            }
+        }
+        do { try attempt(channel) }
+        catch is StartupFailure where channel != nil {
+            log("No video with live camera controls. Retrying without them.")
+            try attempt(nil)
+        }
+    }
+
+    private func stream(_ c: Configuration, control: LiveCameraControl?, fallback: Bool, cancellation: Cancellation,
                         onFrame: @escaping (CVPixelBuffer) -> Void, onStage: (Stage) -> Void = { _ in }) throws {
         let tools = try AndroidTools(c), selected = try ADBDevice.select(tools.devices(cancellation:cancellation),serial:c.serial)
         let prefix = ["-s",selected.serial]
@@ -158,6 +222,21 @@ final class AndroidCapture: CaptureSource {
         let remote = "/data/local/tmp/droiddozecam-\(scid).jar"
         _ = try ProcessRunner.run(tools.adb,prefix+["push",server,remote],timeout:30,cancellation:cancellation)
         defer { _ = try? ProcessRunner.run(tools.adb,prefix+["shell","rm","-f",remote],timeout:3,allowFailure:true) }
+        let overlay = remote + ".controls.jar"
+        let environment = c.fps <= 60 ? c.tuning.environment : []
+        var classPath = remote
+        defer {
+            if !environment.isEmpty {
+                _ = try? ProcessRunner.run(tools.adb, prefix + ["shell", "rm", "-f", overlay], timeout: 3, allowFailure: true)
+            }
+        }
+        if !environment.isEmpty {
+            guard let controls = try AndroidTools.controlsPath() else {
+                throw DroidDozeCamError.message("Camera controls are missing. Reinstall DroidDozeCam or reset lens settings.")
+            }
+            _ = try ProcessRunner.run(tools.adb, prefix + ["push", controls, overlay], timeout: 10, cancellation: cancellation)
+            classPath = "\(overlay):\(remote)"
+        }
         let portText = try ProcessRunner.run(tools.adb,prefix+["forward","tcp:0","localabstract:\(sessionID.socketName)"],cancellation:cancellation).text
         guard let line = portText.split(whereSeparator:\.isNewline).last, let port = UInt16(line), port > 0 else { throw DroidDozeCamError.message("ADB did not return a valid local port: \(portText)") }
         defer { _ = try? ProcessRunner.run(tools.adb,prefix+["forward","--remove","tcp:\(port)"],timeout:3,allowFailure:true) }
@@ -165,7 +244,7 @@ final class AndroidCapture: CaptureSource {
         let process = Process()
         process.executableURL = URL(fileURLWithPath:tools.adb)
         // Options contain only locally validated values. No user-provided shell program is executed.
-        process.arguments = prefix+["shell","CLASSPATH=\(remote)","app_process","/","com.genymobile.scrcpy.Server",Constants.scrcpyVersion]+options
+        process.arguments = prefix + ["shell"] + environment + ["CLASSPATH=\(classPath)","app_process","/","com.genymobile.scrcpy.Server",Constants.scrcpyVersion]+options
         process.standardInput = FileHandle.nullDevice; process.standardOutput = FileHandle.standardError; process.standardError = FileHandle.standardError
         try process.run()
         defer { ProcessRunner.stop(process) }
@@ -187,11 +266,18 @@ final class AndroidCapture: CaptureSource {
         defer { control?.detach(); withExtendedLifetime(controlConnection) {} }
         _ = try StreamHeader(data: connection.readExact(4))
         var hasSession = false, streaming = false
-        let decoder = H264Decoder(requireHardware:c.requireHardware,onFrame:onFrame)
+        var decoded = false
+        let decoder = H264Decoder(requireHardware: c.requireHardware) { pixel in
+            decoded = true
+            onFrame(pixel)
+        }
+        var dimensions = ""
         var epoch: Double?, lastPTS: UInt64?, skipping = false
         while !cancellation.isCancelled {
             let record = try VideoRecordHeader(data: connection.readExact(12))
             if case .session(let metadata) = record {
+                dimensions = "\(metadata.width)×\(metadata.height)"
+                decoded = false
                 decoder.beginSession()
                 epoch = nil; lastPTS = nil; skipping = false; hasSession = true
                 log("USB Android \(selected.model ?? selected.serial), encoded \(metadata.width)x\(metadata.height), requested \(c.fps)fps / \(c.bitrate)bit/s.")
@@ -214,7 +300,12 @@ final class AndroidCapture: CaptureSource {
                 }
             }
             try autoreleasepool { try decoder.consume(header:header,payload:payload) }
-            if !streaming && !header.isConfiguration {
+            if decoded, !dimensions.isEmpty {
+                let mode = decoder.hardwareAccelerated.map { $0 ? "Hardware" : "Software" } ?? "Unknown"
+                videoInfo.put(VideoInfo(source: "\(dimensions) · \(c.fps) fps requested", decoder: mode, fallback: fallback))
+                dimensions = ""
+            }
+            if !streaming && decoded {
                 streaming = true
                 onStage(.streaming)
                 if let control, let controlConnection { control.attach(controlConnection, zoom: c.cameraZoom, torch: c.cameraTorch) }

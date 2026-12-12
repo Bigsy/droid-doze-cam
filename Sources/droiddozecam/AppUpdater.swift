@@ -109,7 +109,7 @@ final class AppUpdateMaintenance {
     private let label = "com.hedworth.droiddozecam.service"
 
     func requireIdle() throws {
-        if let status = ServiceStatusFile(directory: directory).read(), kill(status.pid, 0) == 0, status.state != .idle {
+        if let status = ServiceStatusFile(directory: directory).read(), kill(status.pid, 0) == 0, status.state.blocksUpdate {
             throw DroidDozeCamError.message("Close the preview and stop using DroidDozeCam in video apps before updating.")
         }
     }

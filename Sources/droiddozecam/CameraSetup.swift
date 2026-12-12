@@ -154,20 +154,20 @@ final class CameraSetup: NSObject {
             .appendingPathComponent("Library/LaunchAgents/com.hedworth.droiddozecam.service.plist")
     }
 
-    func restartService() {
+    func restartService() async {
         guard FileManager.default.fileExists(atPath: Self.servicePlist.path) else {
             show("Camera service is not installed", "Select Set Up Camera first.")
             return
         }
         do {
-            try kickstartService()
+            try await Self.kickstartService()
             onStatusChanged?()
         } catch {
             show("Camera service could not restart", error.localizedDescription)
         }
     }
 
-    private func kickstartService() throws {
+    nonisolated private static func kickstartService() async throws {
         _ = try ProcessRunner.run("/bin/launchctl", ["kickstart", "-k", "gui/\(getuid())/com.hedworth.droiddozecam.service"], timeout: 5)
     }
 
@@ -267,7 +267,7 @@ final class CameraSetup: NSObject {
         ], guidance: guidance, extensionState: extensionState)
     }
 
-    func chooseADB() {
+    func chooseADB() async {
         let panel = NSOpenPanel()
         panel.message = "Select adb from the platform-tools folder you downloaded from Google."
         panel.canChooseDirectories = false
@@ -279,7 +279,9 @@ final class CameraSetup: NSObject {
             return
         }
         do {
-            _ = try ProcessRunner.run(path, ["version"], timeout: 5)
+            try await Task.detached(priority: .userInitiated) {
+                _ = try ProcessRunner.run(path, ["version"], timeout: 5)
+            }.value
             UserDefaults.standard.set(path, forKey: AndroidTools.savedADBPathKey)
             onStatusChanged?()
         } catch {
@@ -287,7 +289,7 @@ final class CameraSetup: NSObject {
         }
     }
 
-    func begin() {
+    func begin() async {
         guard extensionManager == nil else {
             openExtensionSettings()
             return
@@ -297,9 +299,10 @@ final class CameraSetup: NSObject {
             guard Self.installedInApplications else {
                 throw DroidDozeCamError.message("Move DroidDozeCam.app into Applications, open it there, then choose Set Up Camera again.")
             }
-            _ = try AndroidTools.serverPath(Configuration())
-            let tools = try AndroidTools(Configuration())
-            let devices = try tools.devices().filter { $0.isUSB && $0.state == "device" }
+            let devices = try await Task.detached(priority: .userInitiated) {
+                _ = try AndroidTools.serverPath(Configuration())
+                return try AndroidTools(Configuration()).devices().filter { $0.isUSB && $0.state == "device" }
+            }.value
             guard !devices.isEmpty else {
                 throw DroidDozeCamError.message("Connect an Android 12+ phone with a USB data cable, enable USB debugging, and accept the authorization prompt on the phone. Then choose Set Up Camera again.")
             }
@@ -309,7 +312,11 @@ final class CameraSetup: NSObject {
             }) else { throw DroidDozeCamError.message("Invalid USB phone serial.") }
             // A device with no usable camera would become the preferred phone and never give a picture.
             // Any other failure to list cameras is left to show when capture starts.
-            do { _ = try tools.cameras(serial: serial) }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    _ = try AndroidTools(Configuration()).cameras(serial: serial)
+                }.value
+            }
             catch let error as DroidDozeCamError where error == AndroidTools.noCameras {
                 let name = devices.first(where: { $0.serial == serial })?.model ?? "This device"
                 throw DroidDozeCamError.message("\(name) has no camera that DroidDozeCam can use, so it was not set up.")
@@ -319,9 +326,12 @@ final class CameraSetup: NSObject {
             let store = CameraSettingsStore()
             if let pinned = Self.pinnedSerial { store.rememberPhone(pinned) }
             store.rememberPhone(serial)
-            try installService(app: app)
+            let visible = try await Task.detached(priority: .userInitiated) {
+                try Self.installService(app: app)
+                return Self.cameraVisible()
+            }.value
             onStatusChanged?()
-            if Self.cameraVisible() {
+            if visible {
                 let others = store.knownPhones().count - 1
                 let also = others == 0 ? "" : " It also uses the \(others == 1 ? "other phone" : "\(others) other phones") you set up, whichever is plugged in."
                 show("Camera ready", "DroidDozeCam is available to Mac apps and uses USB phone \(serial).\(also)")
@@ -336,9 +346,11 @@ final class CameraSetup: NSObject {
                         // Reconnect its CMIO client once activation has had time to propagate.
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                             guard let self else { return }
-                            do { try self.kickstartService() }
-                            catch { log("Camera service restart after extension activation failed: \(error.localizedDescription)") }
-                            self.onStatusChanged?()
+                            Task {
+                                do { try await Self.kickstartService() }
+                                catch { log("Camera service restart after extension activation failed: \(error.localizedDescription)") }
+                                self.onStatusChanged?()
+                            }
                         }
                         self?.show("Camera extension activated", "Select DroidDozeCam in your video app. The phone starts streaming only while an app uses the camera.")
                     } else if result == 2 {
@@ -370,7 +382,7 @@ final class CameraSetup: NSObject {
         }
     }
 
-    func remove() {
+    func remove() async {
         let confirmation = NSAlert()
         confirmation.messageText = "Remove DroidDozeCam camera setup?"
         confirmation.informativeText = "This stops the login service and asks macOS to deactivate the camera extension. Your saved settings and downloaded ADB remain available if you set it up again."
@@ -380,8 +392,10 @@ final class CameraSetup: NSObject {
         do {
             let destination = Self.servicePlist
             if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try ProcessRunner.run("/bin/launchctl", ["bootout", "gui/\(getuid())", destination.path],
-                                          timeout: 5, allowFailure: true)
+                try await Task.detached(priority: .userInitiated) {
+                    _ = try ProcessRunner.run("/bin/launchctl", ["bootout", "gui/\(getuid())", destination.path],
+                                              timeout: 5, allowFailure: true)
+                }.value
                 try FileManager.default.removeItem(at: destination)
             }
             CameraSettingsStore().forgetPhones()
@@ -422,7 +436,7 @@ final class CameraSetup: NSObject {
     }
 
     /// The service names no phone: it follows whichever phone from Set Up Camera is plugged in.
-    private func installService(app: URL) throws {
+    nonisolated private static func installService(app: URL) throws {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let agents = home.appendingPathComponent("Library/LaunchAgents", isDirectory: true)
         let logs = home.appendingPathComponent("Library/Logs", isDirectory: true)

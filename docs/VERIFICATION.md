@@ -10,6 +10,10 @@ The upstream project separately recorded Android → native preview → Syphon �
 
 ## Current source review
 
+### 0.1.2 development build
+
+Local checks on 12 December 2026 passed the unsigned arm64 build, 108 Swift tests, 10 tooling checks and 12 CLI checks, including simulated ADB discovery and pause on demand. The missing-extension CLI check was skipped because the camera was already installed. The Android helper matched a local rebuild byte for byte. A signed installation, actual phone controls, extension delivery and the [hardware acceptance checks](ACCEPTANCE.md) remain pending.
+
 ### 0.1.1 release — 14 November 2026
 
 The app and Apple Silicon DMG are Developer ID signed, notarized, stapled and accepted by Gatekeeper. Packaging mounted the DMG read-only and verified its embedded app and Applications shortcut. The download from GitHub matched the packaged DMG byte-for-byte, and the published feed matches the signed generated XML.
@@ -34,7 +38,7 @@ The public cleanup includes module/executable renaming, stricter producer authen
 
 The 0.1.0 release app and DMG are Developer ID signed, notarized by Apple and stapled. The DMG is mounted read-only during packaging to verify its embedded app and Applications shortcut. Fresh-Mac installation, end-to-end video calls with the distribution build, locked-screen regression checks and longer hardware sessions remain pending; the release is a prerelease.
 
-`./scripts/test.sh` runs the Swift tests, bundle-tooling checks, syntax checks, an unsigned app build and CLI integration checks. It does not install or activate a camera extension. Builds and tests run locally; this repository has no hosted CI.
+`./scripts/test.sh` runs the Swift tests, bundle-tooling checks, syntax checks, an unsigned app build and CLI integration checks. It does not install or activate a camera extension. The Checks workflow runs the unsigned suite on macOS and rebuilds the Android controls helper on Linux. Signing and hardware acceptance remain local.
 
 The lease-file CLI test checks on-demand dispatch and termination. Actual test-pattern delivery through the camera extension must be checked with a correctly signed app. The signature tests reject platform and ad-hoc code; acceptance of the signed host still needs installation testing on supported macOS versions.
 

@@ -6,19 +6,21 @@ public enum DroidDozeCamError: Error, LocalizedError, Equatable {
 }
 
 public enum Constants {
-    public static let version = "0.1.1"
+    public static let version = "0.1.2"
     public static let cameraName = "DroidDozeCam"
     // Stable across restarts and updates; meeting applications persist these identifiers.
     public static let deviceUUID = "6BC32819-3803-4B4E-8B86-094FCBA5CF70"
     public static let sourceUUID = "4DBF4485-A15D-40B5-B334-EA95CB93663D"
     public static let sinkUUID = "96F9168F-72BD-4A90-91BA-3C4C398629AC"
     public static let scrcpyVersion = "5.0.1"
+    public static let controlsSHA256 = "f9a17b99363bee74a79223a755e7195a8198746dc05d4551a5f9f70abe772865"
     public static let scrcpySHA256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
     public static let maxPacketBytes = 16 * 1024 * 1024
     public static let staleFrameSeconds = 1.5
     // Custom device property ("1" while a Mac app streams the camera). It travels over CoreMediaIO
     // because the extension runs as _cmiodalassistants, so its App Group container is not the user's.
     public static let demandPropertyCode = "wdmd"
+    public static let outputCountCode = "wdfo"
     public static let demandPropertyName = "4cc_wdmd_glob_0000"
 }
 
@@ -67,6 +69,33 @@ public struct CameraTransform: Equatable, Sendable {
     }
 }
 
+/// Camera2 request values. Leaving all overrides unset keeps the device's recording defaults intact.
+public struct CameraTuning: Equatable, Sendable {
+    public let exposureSteps: Int
+    public let focus: Double?
+    public let whiteBalance: Int
+
+    public init(exposureSteps: Int = 0, focus: Double? = nil, whiteBalance: Int = 0) {
+        self.exposureSteps = exposureSteps
+        self.focus = focus
+        self.whiteBalance = whiteBalance
+    }
+
+    public var isValid: Bool {
+        (-100...100).contains(exposureSteps) && (focus.map { (0...1000).contains($0) } ?? true)
+            && (whiteBalance == 0 || (2...8).contains(whiteBalance))
+    }
+
+    public var environment: [String] {
+        guard isValid else { return [] }
+        var values: [String] = []
+        if exposureSteps != 0 { values.append("DDC_EV=\(exposureSteps)") }
+        if let focus { values.append("DDC_FOCUS=\(focus)") }
+        if whiteBalance != 0 { values.append("DDC_WB=\(whiteBalance)") }
+        return values
+    }
+}
+
 public struct CameraCaptureSettings: Equatable, Sendable {
     public let size: VideoSize
     public let fps: Int
@@ -76,10 +105,13 @@ public struct CameraCaptureSettings: Equatable, Sendable {
     public let cameraSize: VideoSize?
     public let cameraZoom: Double
     public let cameraTorch: Bool
+    public let tuning: CameraTuning
     public let videoEncoder: String?
 
     public init(size: VideoSize, fps: Int, bitrate: Int, facing: String, cameraID: String? = nil,
-                cameraSize: VideoSize? = nil, cameraZoom: Double = 1, cameraTorch: Bool = false, videoEncoder: String? = nil) {
+                cameraSize: VideoSize? = nil, cameraZoom: Double = 1, cameraTorch: Bool = false, videoEncoder: String? = nil,
+                tuning: CameraTuning = CameraTuning()) {
+        self.tuning = tuning
         self.cameraSize = cameraSize; self.cameraZoom = cameraZoom; self.cameraTorch = cameraTorch; self.videoEncoder = videoEncoder
         self.size = size; self.fps = fps; self.bitrate = bitrate; self.facing = facing; self.cameraID = cameraID
     }
@@ -92,17 +124,17 @@ public struct CameraCaptureSettings: Equatable, Sendable {
     public func matching(requestedFPS: Double?) -> CameraCaptureSettings {
         guard let requestedFPS, requestedFPS > 0, requestedFPS <= 30.05, fps > 30 else { return self }
         return CameraCaptureSettings(size: size, fps: 30, bitrate: bitrate, facing: facing, cameraID: cameraID,
-            cameraSize: cameraSize, cameraZoom: cameraZoom, cameraTorch: cameraTorch, videoEncoder: videoEncoder)
+            cameraSize: cameraSize, cameraZoom: cameraZoom, cameraTorch: cameraTorch, videoEncoder: videoEncoder, tuning: tuning)
     }
     /// The same capture with another phone zoom or torch.
     public func withCameraControls(zoom: Double? = nil, torch: Bool? = nil) -> CameraCaptureSettings {
         CameraCaptureSettings(size: size, fps: fps, bitrate: bitrate, facing: facing, cameraID: cameraID, cameraSize: cameraSize,
-            cameraZoom: zoom ?? cameraZoom, cameraTorch: torch ?? cameraTorch, videoEncoder: videoEncoder)
+            cameraZoom: zoom ?? cameraZoom, cameraTorch: torch ?? cameraTorch, videoEncoder: videoEncoder, tuning: tuning)
     }
     /// The same capture apart from phone zoom and torch, which a running capture can change without restarting.
     public func sameExceptCameraControls(as other: CameraCaptureSettings) -> Bool {
         size == other.size && fps == other.fps && bitrate == other.bitrate && facing == other.facing &&
-        cameraID == other.cameraID && cameraSize == other.cameraSize && videoEncoder == other.videoEncoder
+        tuning == other.tuning && cameraID == other.cameraID && cameraSize == other.cameraSize && videoEncoder == other.videoEncoder
     }
     public static func validEncoder(_ value: String) -> Bool {
         !value.isEmpty && value.count <= 256 && value.utf8.allSatisfy {
@@ -115,7 +147,7 @@ public struct CameraCaptureSettings: Equatable, Sendable {
                 (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
             }
         } ?? true
-        return VideoSize.supported.contains(size) && Self.frameRates.contains(fps) &&
+        return tuning.isValid && VideoSize.supported.contains(size) && Self.frameRates.contains(fps) &&
         !(size == .ultraHD && fps > 60) && (1_000...100_000_000).contains(bitrate) &&
         ["front", "back", "external"].contains(facing) && validCameraID &&
         cameraZoom.isFinite && (0.1...100).contains(cameraZoom) &&
@@ -199,7 +231,10 @@ public final class CameraSettingsStore {
             cameraSize: selection?["size"].flatMap { try? VideoSize($0) },
             cameraZoom: selection?["zoom"].flatMap(Double.init) ?? 1,
             cameraTorch: selection?["torch"] == "true",
-            videoEncoder: selection?["encoder"])
+            videoEncoder: selection?["encoder"],
+            tuning: CameraTuning(exposureSteps: selection?["exposure"].flatMap(Int.init) ?? 0,
+                                 focus: selection?["focus"].flatMap(Double.init),
+                                 whiteBalance: selection?["balance"].flatMap(Int.init) ?? 0))
         return saved.isSupported ? saved : .standard
     }
 
@@ -217,6 +252,9 @@ public final class CameraSettingsStore {
             selection["zoom"] = String(settings.cameraZoom)
             selection["torch"] = String(settings.cameraTorch)
             selection["encoder"] = settings.videoEncoder
+            selection["exposure"] = String(settings.tuning.exposureSteps)
+            selection["focus"] = settings.tuning.focus.map { String($0) }
+            selection["balance"] = String(settings.tuning.whiteBalance)
             selections[serial] = selection
             defaults.set(selections, forKey: cameraSelectionsKey)
         } else { defaults.set(settings.facing, forKey: facingKey) }
@@ -244,6 +282,7 @@ public struct Configuration: Equatable, Sendable {
     public var cameraZoomIsExplicit = false
     public var cameraTorch = false
     public var cameraTorchIsExplicit = false
+    public var tuning = CameraTuning()
     public var videoEncoder: String?
     public var videoEncoderIsExplicit = false
     public var rotation = 0
@@ -269,7 +308,7 @@ public struct Configuration: Equatable, Sendable {
 
     public var captureSettings: CameraCaptureSettings {
         CameraCaptureSettings(size: size, fps: fps, bitrate: bitrate, facing: facing, cameraID: cameraID,
-            cameraSize: androidSize, cameraZoom: cameraZoom, cameraTorch: cameraTorch, videoEncoder: videoEncoder)
+            cameraSize: androidSize, cameraZoom: cameraZoom, cameraTorch: cameraTorch, videoEncoder: videoEncoder, tuning: tuning)
     }
 
     public func applyingSavedCapture(_ saved: CameraCaptureSettings) -> Self {
@@ -284,6 +323,7 @@ public struct Configuration: Equatable, Sendable {
         if let cameraID, cameraID == saved.cameraID { result.facing = saved.facing }
         if source != .test {
             let sameCamera = result.cameraID == saved.cameraID && result.facing == saved.facing
+            if sameCamera { result.tuning = saved.tuning }
             if sameCamera && !androidSizeIsExplicit { result.androidSize = saved.cameraSize }
             if sameCamera && !cameraZoomIsExplicit { result.cameraZoom = saved.cameraZoom }
             if sameCamera && !cameraTorchIsExplicit { result.cameraTorch = saved.cameraTorch }
@@ -294,6 +334,31 @@ public struct Configuration: Equatable, Sendable {
             else if !sizeIsExplicit { result.size = .fullHD }
         }
         return result
+    }
+
+    /// Phone requests only. The writer and renderer keep their negotiated output size.
+    /// Respect explicit CLI source options and never alter the saved configuration.
+    public var cameraAttempts: [Configuration] {
+        var attempts = [self]
+        guard source == .android, !fpsIsExplicit, !androidSizeIsExplicit else { return attempts }
+        var retry = self
+        for rate in [60, 30] where rate < fps {
+            retry.fps = rate
+            attempts.append(retry)
+        }
+        if let size = androidSize {
+            guard let automatic = VideoSize.supported.filter({
+                $0.width <= min(self.size.width, size.width) && $0.height <= min(self.size.height, size.height)
+            }).max(by: { $0.width < $1.width }) else { return attempts }
+            retry.androidSize = nil
+            retry.size = automatic
+            attempts.append(retry)
+        }
+        for size in [VideoSize.fullHD, .hd, .vga] where size.width < retry.size.width && size.height < retry.size.height {
+            retry.size = size
+            attempts.append(retry)
+        }
+        return attempts
     }
 
     public static func parse(_ arguments: [String]) throws -> Self {

@@ -28,6 +28,7 @@ private struct ArrivedFrame { let pixel: CVPixelBuffer; let time: Double }
 /// Progress reported to serve, which shows it in the menu bar.
 enum CaptureEvent {
     /// The first frame arrived from a new or restored connection.
+    case diagnostics(StreamDiagnostics)
     case receiving
     case reconnecting(String)
 }
@@ -120,13 +121,21 @@ enum CaptureRuntime {
         let started = ProcessInfo.processInfo.systemUptime
         let duration = c.duration ?? (c.command == "probe" ? 10 : Double.greatestFiniteMagnitude)
         var lastReport = started, lastEnqueue = started, lastRenderError = 0.0, lastInput = started
+        let videoInfo = LatestValue<AndroidCapture.VideoInfo>()
+        var mode: AndroidCapture.VideoInfo?
+        var lastSample = started, lastReceived: UInt64 = 0
+        var lastSent = onEvent == nil ? nil : VirtualCameraWriter.framesSent()
         var sentPrivacyFrame = false
         // Frames are processed as they arrive; a fixed-rate timer drifts against the phone's clock and drops frames.
         // The timer only covers the duration limit, settings, the Syphon privacy frame and statistics.
         let tick = {
             let now = ProcessInfo.processInfo.systemUptime
             if now - started >= duration { cancellation.cancel() }
-            guard !cancellation.isCancelled else { return }
+            guard !cancellation.isCancelled else {
+                // Clear the extension before potentially slow ADB cleanup.
+                writer?.stop()
+                return
+            }
             if now - lastSettingsRead >= 0.5 {
                 savedTransform = settingsStore.read()
                 lastSettingsRead = now
@@ -173,6 +182,17 @@ enum CaptureRuntime {
                 do { try syphon.publish(privacyFrame); sentPrivacyFrame = true }
                 catch { failure.put(error.localizedDescription); cancellation.cancel() }
             }
+            if let onEvent, now - lastSample >= 2 {
+                let (received, _, drops) = counters.snapshot()
+                let sent = VirtualCameraWriter.framesSent()
+                if let latest = videoInfo.take() { mode = latest }
+                onEvent(.diagnostics(StreamDiagnostics(seconds: now - lastSample, received: received - lastReceived,
+                    sent: sent, previousSent: lastSent, dropped: drops + mailbox.overwritten,
+                    decoder: mode?.decoder ?? "—", source: mode?.source ?? c.size.description, fallback: mode?.fallback ?? false)))
+                lastSample = now
+                lastReceived = received
+                lastSent = sent
+            }
             if now - lastReport >= statsInterval {
                 let s = counters.snapshot()
                 log(String(format: "received=%llu processed=%llu queueDrops=%llu replaced=%llu avgInput=%.1ffps", s.0,s.1,s.2,mailbox.overwritten,Double(s.0)/max(0.001,now-started)))
@@ -199,7 +219,7 @@ enum CaptureRuntime {
             do {
                 let source: CaptureSource
                 switch c.source {
-                case .android: source = AndroidCapture(control: liveControl)
+                case .android: source = AndroidCapture(control: liveControl, videoInfo: videoInfo)
                 case .test: source = TestCapture()
                 default: source = NativeCapture()
                 }

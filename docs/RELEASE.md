@@ -1,6 +1,6 @@
 # Apple Silicon release
 
-Releases are built on the signing Mac; there is no hosted build. The primary release is `dist/DroidDozeCam-macos-arm64.dmg`, with `dist/SHA256SUMS.txt`. It contains a Developer ID signed, notarized, stapled app and the pinned official scrcpy server with its Apache-2.0 license. ADB is downloaded by the app from Google after the user accepts Google's [SDK terms](https://developer.android.com/studio/terms), with a progress bar and SHA-256 check. The app keeps Platform-Tools 37.0.1 and its notice in the user's Application Support folder. It also accepts an existing ADB. Google's SDK terms restrict redistribution of the Platform-Tools package inside the release.
+Releases are built on the signing Mac. GitHub Actions runs unsigned checks only. The primary release is `dist/DroidDozeCam-macos-arm64.dmg`, with `dist/SHA256SUMS.txt`. It contains a Developer ID signed, notarized, stapled app and the pinned official scrcpy server with its Apache-2.0 license. ADB is downloaded by the app from Google after the user accepts Google's [SDK terms](https://developer.android.com/studio/terms), with a progress bar and SHA-256 check. The app keeps Platform-Tools 37.0.1 and its notice in the user's Application Support folder. It also accepts an existing ADB. Google's SDK terms restrict redistribution of the Platform-Tools package inside the release.
 
 ## One-time publisher setup
 

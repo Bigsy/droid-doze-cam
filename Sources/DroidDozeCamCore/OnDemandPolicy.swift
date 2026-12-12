@@ -11,12 +11,28 @@ public struct OnDemandPolicy {
     private enum StopReason { case cameraClosed, settingsChanged }
     public static let retryDelay = 2.0
     public private(set) var hasSession = false
+    public private(set) var pinnedSerial: String?
     private var stopReason: StopReason?
     private var activeSettings: CameraCaptureSettings?
     private var activeFPS = 0
     private var nextAttempt = 0.0
 
     public init() {}
+
+    /// A call can span several capture sessions. Only a confirmed last viewer
+    /// closing the camera releases the phone, even across pause and retry.
+    public mutating func wantsCapture(demand: Bool?, paused: Bool) -> Bool {
+        if demand == false { pinnedSerial = nil }
+        return demand == true && !paused
+    }
+
+    public func selectPhone(_ devices: [ADBDevice], known: [String]) throws -> ADBDevice {
+        guard let pinnedSerial else { return try ADBDevice.select(devices, known: known) }
+        guard known.isEmpty || known.contains(pinnedSerial) else {
+            throw DroidDozeCamError.message("The phone in use is no longer set up. Close the call before switching phones.")
+        }
+        return try ADBDevice.select(devices, serial: pinnedSerial)
+    }
 
     /// `sessionFinished` reports that the current session's capture thread has exited. `requestedFPS` is the
     /// Mac app's frame rate, nil when unknown.
@@ -48,7 +64,8 @@ public struct OnDemandPolicy {
     }
 
     /// `fps` is the rate the phone was asked for when it differs from the saved settings.
-    public mutating func started(_ settings: CameraCaptureSettings, fps: Int? = nil) {
+    public mutating func started(_ settings: CameraCaptureSettings, fps: Int? = nil, serial: String? = nil) {
+        pinnedSerial = serial
         hasSession = true; activeSettings = settings; activeFPS = fps ?? settings.fps
     }
     public mutating func startFailed(now: Double) { nextAttempt = now + Self.retryDelay }

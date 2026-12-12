@@ -28,10 +28,15 @@ This procedure checks local output through OBS. Signing of DroidDozeCam's own ex
 | Android ADB | Android 12+, USB debugging authorized, server checksum passes | The log shows the encoded size and hardware decoding; the target app shows the phone picture |
 | Several phones | Connect two matching devices | The CLI asks for an explicit ID or serial and never picks at random. The login service uses the phone set up last in Set Up Camera, and never a phone that was not set up |
 | No wireless ADB | Try `--source android` with a wireless serial | Rejected even when the wireless device is authorized; a TCP device is never treated as USB |
+| Mid-call restart | Start with phone A, plug in preferred phone B, change frame rate, pause and resume | A stays selected. B is eligible after the last viewer closes |
+| Pause | Pause during a call, reopen the menu app, then resume | The phone stops, the receiving app sees black, and video resumes only after Resume Camera |
+| Diagnostics | Compare menu rates and decoder against a receiving app and logs | Check 60 to 30 and 30 to 25 fps. Older extensions show a dash for output |
+| Lens | Check exposure, focus and white balance on each camera, then reset | Supported controls change the picture. Switching cameras resets them |
+| Fallback | Select an unsupported high-speed or large mode with a working lower mode | The menu identifies fallback. The same phone and lens stay selected and saved preferences survive |
 | Several consumers | Two real camera clients open at the same time | No duplicate source timers; closing one does not affect the other |
 | Transforms | 0/90/180/270, mirror, fit/fill | No stretching; bars or cropping match the option; text mirroring and rotation direction are correct |
 | 720p/1080p/480p | Set each size, and change the size the meeting app negotiates | No wrong size, color shift or buffer corruption; source and sink may differ in size |
-| Phone frame rate limits | Request 60 fps or a resolution the phone does not support | A clear error; no claim of success and no endless startup retries |
+| Phone frame rate limits | Request 60 fps or a resolution the phone does not support | A working fallback or a clear error. Confirm the actual source size and rate |
 | Pause / unplug | Unplug once frames are steady | The extension input goes stale and turns black; the same device reconnects; no switch to another phone |
 | Timestamps across disconnects | Unplug and replug several times; lock and unlock the phone | Client timestamps never go backward; no long backlog plays out after recovery |
 | Permission denied | Deny camera permission, USB debugging authorization or the extension approval | A clear diagnosis; no repeated permission prompts and no bypass of authorization |

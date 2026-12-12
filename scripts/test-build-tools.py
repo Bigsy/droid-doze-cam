@@ -70,6 +70,7 @@ class BundleTests(unittest.TestCase):
         import re
         for swift, shell in [(r'scrcpyVersion = "([^"]+)"', r'^VERSION=(.+)$'), (r'scrcpySHA256 = "([^"]+)"', r'^SHA256=(.+)$')]:
             self.assertEqual(re.search(swift, core).group(1), re.search(shell, setup, re.M).group(1))
+        self.assertEqual(re.search(r'controlsSHA256 = "([^"]+)"', core).group(1), bundles.CONTROLS_SHA256)
         version = re.search(r'scrcpyVersion = "([^"]+)"', core).group(1)
         digest = re.search(r'scrcpySHA256 = "([^"]+)"', core).group(1)
         self.assertEqual(version, bundles.SCRCPY_VERSION)
@@ -146,7 +147,9 @@ class UpdateTests(unittest.TestCase):
                             f'<enclosure url="{prefix + ("wrong.dmg" if bad_url else dmg.name)}" '
                             f'length="{0 if bad_size else dmg.stat().st_size}" '
                             f'sparkle:edSignature="{"" if unsigned else "signature"}"/></item></channel></rss>')
-                with patch.object(sparkle_updates, "verify_signing_key"), patch.object(sparkle_updates, "run", side_effect=run) as command:
+                with patch.object(sparkle_updates, "ROOT", root / "unpublished"), \
+                     patch.object(sparkle_updates, "verify_signing_key"), \
+                     patch.object(sparkle_updates, "run", side_effect=run) as command:
                     if any([bad_url, bad_size, bad_build, unsigned]):
                         with self.assertRaises(ValueError):
                             sparkle_updates.generate_appcast(dmg, feed, self.info(), "0.1.0", "fixture")

@@ -36,6 +36,10 @@ In the extension, all state, property changes, consume completions and source ti
 
 The source runs its timers only while it has consumers. Producer frames go out on arrival; a frame that follows the previous one too closely waits for the minimum spacing instead of being skipped, and a repeating timer resends a frame or sends black while the producer is quiet (`FramePacer`). During `run`, the CLI captures phone video even when no meeting app is reading; this keeps the connection state obvious and avoids restarting the phone camera when switching apps. **`serve` provides on-demand capture: the extension reports through the custom device property `wdmd` whether a Mac app is using the camera, `serve` starts or stops USB capture accordingly, and it writes its state to `~/Library/Application Support/DroidDozeCam/service-status.json` for the menu bar.**
 
+Only a confirmed end of demand releases the phone selection. The pause marker lives beside the status file. A missing extension and an idle pause permit updates. A viewer still attached to a paused camera blocks updates.
+
+Every two seconds the service samples decoded frames and the extension's sent-frame counter (`wdfo`). The menu reports rates over that interval and the total number of mailbox replacements and processing or enqueue drops since capture started. Deliberate frame skipping by the extension is excluded. Early delivery uses part of the next frame period so the minimum gap cannot increase the sustained rate.
+
 ## Formats and clocks
 
 The source and sink both publish BGRA at five fixed sizes, and each negotiates its format separately. A phone input or source client of a different size costs one extra scaling pass, so the pipeline is most efficient when the input, the CLI bridge size and the meeting app's output size are the same.
@@ -50,7 +54,7 @@ When the input has not updated for more than 1.5 seconds, the preview, Syphon an
 
 SIGINT and SIGTERM set the cancellation flag; the USB socket checks it at poll intervals of at most 100 ms. Foundation child processes have timeouts, and are sent SIGTERM and then SIGKILL when necessary. Cleanup on a normal exit stops the source, drains callbacks, invalidates the decoder, stops the sink, and removes this session's forward and temporary server jar.
 
-A failure before any frame has been captured is reported as a configuration error and is not retried forever. After frames have been captured, a failure reconnects to the same device by default, with a capped backoff. When the sink stops consuming for longer than a threshold, the process exits instead of swallowing errors indefinitely.
+For on-demand Android capture, a connected server that fails before the first decoded frame gets a bounded sequence of lower rates and automatic source sizes on the same camera. An explicit CLI frame rate or source size suppresses fallback. The service reports failure after exhausting the sequence and retries while demand remains. After frames have been captured, a failure reconnects to the same device by default, with a capped backoff. When the sink stops consuming for longer than a threshold, the process exits instead of swallowing errors indefinitely.
 
 SIGKILL, a power loss or a system crash cannot run user-space cleanup. The phone side usually ends the server when its connection drops, but the Mac can be left with this session's ADB forward or temporary file; see troubleshooting in the acceptance document. The project never calls `adb kill-server`, which would affect Android Studio and other devices.
 

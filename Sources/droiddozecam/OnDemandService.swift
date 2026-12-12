@@ -48,12 +48,12 @@ private final class StatusReporter: @unchecked Sendable {
 
     init(directory: URL) { file = ServiceStatusFile(directory: directory) }
 
-    func set(_ state: ServiceStatus.State, _ detail: String = "", serial: String? = nil) {
-        let status = ServiceStatus(state: state, detail: detail, serial: serial)
+    func set(_ state: ServiceStatus.State, _ detail: String = "", serial: String? = nil, diagnostics: StreamDiagnostics? = nil) {
+        let status = ServiceStatus(state: state, detail: detail, serial: serial, diagnostics: diagnostics)
         lock.lock(); defer { lock.unlock() }
+        if diagnostics != nil && last?.state != .streaming { return }
         guard status != last else { return }
-        last = status
-        do { try file.publish(status) } catch { log("Could not publish the service status: \(error.localizedDescription)") }
+        do { try file.publish(status); last = status } catch { log("Could not publish the service status: \(error.localizedDescription)") }
     }
 
     func clear() { file.remove() }
@@ -149,6 +149,7 @@ enum OnDemandService {
         }
         var refresh = original.demandDirectory == nil ? CameraListRefresh() : nil
         let status = StatusReporter(directory: statusDirectory)
+        let pause = CameraPause(directory: statusDirectory)
         defer { status.clear() }
         // Says which build wrote the lines that follow.
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unbundled"
@@ -175,11 +176,12 @@ enum OnDemandService {
                 }
                 cameraVisible = reading != nil
             }
-            let wanted = reading == true
+            let paused = pause.isPaused
+            let wanted = policy.wantsCapture(demand: reading, paused: paused)
             let requestedFPS = wanted ? requestedFrameRate() : nil
             var finished: CaptureSession?
             if let running = session, running.isFinished { finished = running; session = nil }
-            if wanted, let failure = finished?.failure { status.set(.problem, failure) }
+            if wanted, let failure = finished?.failure { status.set(.problem, failure, serial: policy.pinnedSerial) }
             // Phone zoom and torch change on the running capture when it has a control channel;
             // otherwise the policy below restarts capture for them, as for any other setting.
             let target = desiredCapture.captureSettings
@@ -206,7 +208,7 @@ enum OnDemandService {
                                 throw DroidDozeCamError.message("No phone has been set up. Open Settings, then Setup, and choose Set Up Camera.")
                             }
                             let devices = try AndroidTools(capture).devices(cancellation: cancellation)
-                            let phone = try ADBDevice.select(devices, known: known)
+                            let phone = try policy.selectPhone(devices, known: known)
                             chosen = phone
                             if phone.serial != phoneSerial {
                                 phoneSerial = phone.serial
@@ -217,6 +219,8 @@ enum OnDemandService {
                         matched.serial = chosen?.serial ?? matched.serial
                         matched.fps = desiredCapture.captureSettings.matching(requestedFPS: requestedFPS).fps
                         let (selected, device) = try CaptureRuntime.resolvePhone(matched, cancellation: cancellation, preselected: chosen)
+                        // Device discovery may have taken seconds.
+                        guard !cancellation.isCancelled, !pause.isPaused, demand() == true else { break }
                         let phone: String
                         if selected.source == .test {
                             phone = "Test pattern"
@@ -233,9 +237,10 @@ enum OnDemandService {
                         let serial = selected.serial
                         status.set(.starting, phone, serial: serial)
                         lastWait = nil
-                        policy.started(desiredCapture.captureSettings, fps: matched.fps)
+                        policy.started(desiredCapture.captureSettings, fps: matched.fps, serial: serial)
                         session = CaptureSession(configuration: selected) { event in
                             switch event {
+                            case .diagnostics(let stats): status.set(.streaming, phone, serial: serial, diagnostics: stats)
                             case .receiving: status.set(.streaming, phone, serial: serial)
                             case .reconnecting(let reason): status.set(.reconnecting, reason, serial: serial)
                             }
@@ -244,7 +249,7 @@ enum OnDemandService {
                         // Repeats every two seconds while an app waits for an unplugged phone.
                         if error.localizedDescription != lastWait { log("Waiting for USB phone: \(error.localizedDescription)") }
                         lastWait = error.localizedDescription
-                        status.set(.problem, error.localizedDescription)
+                        status.set(.problem, error.localizedDescription, serial: policy.pinnedSerial)
                         policy.startFailed(now: ProcessInfo.processInfo.systemUptime)
                     }
                 }
@@ -252,7 +257,8 @@ enum OnDemandService {
             if !policy.hasSession {
                 activePhone = nil
                 if !wanted {
-                    if reading == nil { status.set(.problem, "Camera extension not visible. Check Settings → Setup.") }
+                    if paused { status.set(reading == true ? .pausedInUse : .paused, serial: policy.pinnedSerial) }
+                    else if reading == nil { status.set(.extensionUnavailable, "Camera extension not visible. Check Settings → Setup.") }
                     else { status.set(.idle) }
                     lastWait = nil
                 }

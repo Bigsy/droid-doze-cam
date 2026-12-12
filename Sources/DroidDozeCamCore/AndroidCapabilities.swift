@@ -13,6 +13,10 @@ public struct AndroidCameraInfo: Equatable, Codable, Sendable {
     public var frameRates: [Int] = []
     public var minimumZoom: Double?
     public var maximumZoom: Double?
+    public var exposureSteps: [Int] = []
+    public var exposureStepEV: Double?
+    public var maximumFocus: Double?
+    public var whiteBalanceModes: [Int] = []
     public var modes: [AndroidCameraMode] = []
 
     public static func parse(_ output: String) -> [Self] {
@@ -27,6 +31,18 @@ public struct AndroidCameraInfo: Equatable, Codable, Sendable {
                    let upper = Double(zoom[1].replacingOccurrences(of: ",", with: ".")),
                    lower.isFinite, upper.isFinite, lower > 0, lower <= upper {
                     camera.minimumZoom = lower; camera.maximumZoom = upper
+                }
+                if let ev = captures(#"ev=(-?\d+):(\d+):([0-9.]+)"#, line),
+                   let low = Int(ev[0]), let high = Int(ev[1]), let step = Double(ev[2]),
+                   low >= -100, low <= 0, high <= 100, low < high, step > 0, step <= 10 {
+                    camera.exposureSteps = Array(low...high)
+                    camera.exposureStepEV = step
+                }
+                if let limit = captures(#"focus=([0-9.]+)"#, line), let value = Double(limit[0]), value > 0, value <= 1000 {
+                    camera.maximumFocus = value
+                }
+                if let modes = captures(#"wb=([2-8]+)"#, line) {
+                    camera.whiteBalanceModes = modes[0].compactMap(\.wholeNumberValue)
                 }
                 cameras.append(camera); highSpeed = false
             } else if line.contains("High speed capture") {

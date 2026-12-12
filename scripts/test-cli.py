@@ -30,8 +30,8 @@ def passed(name):
     print(f"PASS: {name}", flush=True)
 
 
-assert run(["version"]).stdout.strip() == "0.1.1"
-assert run(["--version"]).stdout.strip() == "0.1.1"
+assert run(["version"]).stdout.strip() == "0.1.2"
+assert run(["--version"]).stdout.strip() == "0.1.2"
 passed("version and --version")
 help_text = run(["help"]).stdout
 assert "droiddozecam probe" in help_text and "droiddozecam serve" in help_text and "--syphon" in help_text
@@ -43,6 +43,40 @@ result = run(["probe", "--source", "test", "--syphon", "--syphon-framework", "/n
 assert "Syphon.framework is unavailable" in result.stderr
 assert "received=" not in result.stderr
 passed("missing optional Syphon framework fails before capture")
+
+# Exercise the bundled checksum pins, classpath order, parsing and cleanup without a real phone.
+with tempfile.TemporaryDirectory() as temporary:
+    adb = Path(temporary) / "adb"
+    adb.write_text("""#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ "$1" = devices ]; then echo 'fixture device usb:1 model:Test'; exit 0; fi
+[ "$1" = -s ] && [ "$2" = fixture ] || exit 2
+shift 2
+case "$1" in
+    push) test -s "$2"; echo "$3" >> pushed ;;
+    shell)
+        case "$2" in
+            rm) echo "$4" >> removed ;;
+            CLASSPATH=*.controls.jar:*.jar)
+                if [ -e standard ]; then exit 1; fi
+                echo '--camera-id=0 (back, 1920x1080, ev=-2:2:0.5, focus=8.0, wb=56)' ;;
+            CLASSPATH=*.jar) echo '--camera-id=0 (back, 1920x1080)' ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+""")
+    adb.chmod(0o700)
+    listing = ["cameras", "--json", "--adb", str(adb)]
+    lens = json.loads(run(listing).stdout)["cameras"][0]
+    assert lens["maximumFocus"] == 8 and lens["whiteBalanceModes"] == [5, 6]
+    assert lens["exposureSteps"] == [-2, -1, 0, 1, 2]
+    (adb.parent / "standard").touch()
+    assert not json.loads(run(listing).stdout)["cameras"][0]["whiteBalanceModes"]
+    pushed = (adb.parent / "pushed").read_text().splitlines()
+    assert len(pushed) == 4 and sorted(pushed) == sorted((adb.parent / "removed").read_text().splitlines())
+passed("camera controls discovery and standard server fallback via simulated ADB")
 
 for size, rate, angle, fit in [("640x480", "15", "0", "fit"),
                               ("1280x720", "30", "90", "fit"),
@@ -118,6 +152,8 @@ def wait_for_line(lines, text, seconds, log):
 # A lease file tests demand dispatch and shutdown without a phone.
 # Actual frame delivery still requires a signed camera extension and separate hardware acceptance.
 with tempfile.TemporaryDirectory() as demand_dir:
+    pause = Path(demand_dir) / "camera-paused"
+    pause.touch()
     process = subprocess.Popen([args.cli, "serve", "--source", "test", "--demand-dir", demand_dir],
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     serve_lines = queue.Queue()
@@ -137,6 +173,14 @@ with tempfile.TemporaryDirectory() as demand_dir:
         pending = lease.with_suffix(".tmp")
         pending.write_text(json.dumps({"active": True, "updatedAt": time.time()}))
         pending.replace(lease)
+        status = Path(demand_dir) / "service-status.json"
+        deadline = time.monotonic() + 3
+        while not status.exists() or json.loads(status.read_text())["state"] != "pausedInUse":
+            assert time.monotonic() < deadline, "Service did not acknowledge pause"
+            time.sleep(0.05)
+        assert not any("starting the test pattern" in line for line in serve_log)
+        pause.unlink()
+        passed("persistent pause prevents capture while a client requests video")
         wait_for_line(serve_lines, "starting the test pattern", 10, serve_log)
         process.send_signal(signal.SIGTERM)
         process.wait(timeout=15)

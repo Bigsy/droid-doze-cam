@@ -2,6 +2,16 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
+## 0.1.2 (unreleased)
+
+- Pause and resume on-demand capture from the menu bar, with pause remembered across logins.
+- Show live frame rates, dropped frames, decoder type and source mode.
+- Keep the same phone through capture restarts during a call. Retry lower rates and source sizes when a connected phone fails to produce video.
+- Add exposure compensation, manual focus and white balance presets on supported Android cameras.
+- Pace fast input at the receiving app's requested rate and clear cached frames when the last viewer leaves.
+- Keep setup responsive during ADB and service operations. Allow updates while the camera extension is missing.
+- Isolate the update feed fixture and add automated unsigned build and helper checks.
+
 ## 0.1.1
 
 - Add Sparkle app updates from signed GitHub release feeds, with manual checks and optional daily checks in Settings.

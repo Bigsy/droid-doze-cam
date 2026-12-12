@@ -10,6 +10,10 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
     private let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
     private let serviceState = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let serviceDetail = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let pause = CameraPause(directory: supportDirectory)
+    private let pauseItem = NSMenuItem(title: "Pause Camera", action: #selector(togglePause), keyEquivalent: "")
+    private let diagnostics = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let videoMode = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let mirrorItem = NSMenuItem(title: "Mirror", action: #selector(toggleMirror), keyEquivalent: "")
     private let blurItem = NSMenuItem(title: "Blur Background", action: #selector(toggleBlur), keyEquivalent: "")
     private let torchItem = NSMenuItem(title: "Torch", action: #selector(toggleTorch), keyEquivalent: "")
@@ -32,7 +36,13 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
         serviceState.isEnabled = false
         serviceDetail.isEnabled = false
         menu.addItem(serviceState)
+        for item in [diagnostics, videoMode] {
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        pauseItem.target = self
         menu.addItem(serviceDetail)
+        menu.addItem(pauseItem)
         menu.addItem(.separator())
         // Zoom is a slider in the menu, so the picture can be watched while it is dragged.
         let zoomRow = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 30))
@@ -164,8 +174,25 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
         }
     }
 
+    @objc private func togglePause() {
+        do { try pause.set(!pause.isPaused) }
+        catch { NSAlert(error: error).runModal() }
+        updateServiceStatus()
+    }
+
     @objc private func updateServiceStatus() {
-        let (title, detail, symbol) = describe(statusFile.read())
+        let status = statusFile.read()
+        let (title, detail, symbol) = describe(status)
+        pauseItem.title = pause.isPaused ? "Resume Camera" : "Pause Camera"
+        let stats = status.flatMap { kill($0.pid, 0) == 0 ? $0.diagnostics : nil }
+        diagnostics.isHidden = stats == nil
+        videoMode.isHidden = stats == nil
+        if let stats {
+            let input = String(format: "%.1f", stats.inputFPS)
+            let output = stats.outputFPS.map { String(format: "%.1f", $0) } ?? "—"
+            diagnostics.title = "FPS in \(input) · out \(output) · \(stats.dropped) dropped"
+            videoMode.title = (stats.fallback ? "Fallback · " : "") + "\(stats.source) · \(stats.decoder) decode"
+        }
         serviceState.title = title
         serviceDetail.title = detail ?? ""
         serviceDetail.isHidden = detail == nil
@@ -184,6 +211,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
                 : ("Camera service not running", "Settings → Setup can restart it.", "video.slash")
         }
         switch status.state {
+        case .paused, .pausedInUse: return ("Camera paused", nil, "video.slash.fill")
+        case .extensionUnavailable: return ("Webcam unavailable", status.detail, "exclamationmark.triangle")
         case .idle: return ("Ready for a Mac app", nil, "video")
         case .starting: return ("Starting \(status.detail)…", nil, "video.fill")
         case .streaming: return ("Streaming from \(status.detail)", nil, "video.fill")
@@ -220,6 +249,8 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     private let setupGuidance = NSTextField(wrappingLabelWithString: "")
     private let extensionSettings = NSButton(title: "Open Camera Extensions…", target: nil, action: nil)
     private let reopenPreview = NSButton(title: "Reopen App for Preview", target: nil, action: nil)
+    private var setupActions: [NSButton] = []
+    private var setupBusy = false
     private let setUp = NSButton(title: "Set Up Camera…", target: nil, action: nil)
     private let sizes: [VideoSize] = [.vga, .hd, .fullHD, .qhd, .ultraHD]
     /// The phone whose camera choice is shown and saved: the service's phone, else the one plugged in.
@@ -229,6 +260,10 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     private var sourceSizes: [VideoSize?] = [nil]
     private let cameraSize = NSPopUpButton(frame: .zero, pullsDown: false)
     private let encoder = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let exposure = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let focus = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let balance = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let lensDetail = NSTextField(wrappingLabelWithString: "")
     private let cameraZoom = CameraZoomControl(frame: .zero)
     private let torch = NSButton(checkboxWithTitle: "Torch", target: nil, action: nil)
     private let capabilities = NSTextField(wrappingLabelWithString: "Connect a phone to discover camera modes and encoders.")
@@ -288,7 +323,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
             zoom.lastItem?.tag = Int(factor * 100)
         }
 
-        for control in [resolution, frameRate, bitrate, facing, cameraSize, encoder] {
+        for control in [resolution, frameRate, bitrate, facing, cameraSize, encoder, exposure, focus, balance] {
             control.target = self
             control.action = #selector(saveCapture)
         }
@@ -335,6 +370,14 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         torch.toolTip = "Turns on the light if the selected phone camera supports it."
         addTab("Capture", views: [captureTitle, captureRows, capabilities, captureNote])
 
+        lensDetail.textColor = .secondaryLabelColor
+        let lensNote = NSTextField(wrappingLabelWithString:
+            "The phone applies these settings when capture starts. Changes briefly restart the picture. High-speed capture uses automatic controls. Focus is in diopters. Higher values focus closer.")
+        lensNote.textColor = .secondaryLabelColor
+        let resetLens = NSButton(title: "Use Automatic Controls", target: self, action: #selector(resetTuning))
+        addTab("Lens", views: [heading("Phone camera"), lensDetail, row("Exposure", exposure),
+                               row("Focus", focus), row("White balance", balance), resetLens, lensNote])
+
         let imageNote = NSTextField(wrappingLabelWithString:
             "Mac crop enlarges the received image. Camera zoom in Capture asks the phone to zoom before encoding; lens switching depends on the phone. Background blur runs on this Mac.")
         imageNote.textColor = .secondaryLabelColor
@@ -352,6 +395,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         let download = NSButton(title: "Download ADB…", target: self, action: #selector(downloadADB))
         let choose = NSButton(title: "Choose Existing…", target: self, action: #selector(chooseADB))
         let remove = NSButton(title: "Remove Camera Setup…", target: self, action: #selector(removeCameraSetup))
+        setupActions = [setUp, restartService, download, choose, remove, refresh, reopenPreview]
         let setupButtons = NSStackView(views: [setUp, extensionSettings, reopenPreview, refresh])
         setupButtons.spacing = 10
         extensionSettings.target = self
@@ -576,6 +620,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func refreshReadiness() {
+        guard !setupBusy else { return }
         readinessCheck &+= 1
         let check = readinessCheck
         setupHeading.stringValue = "Checking setup…"
@@ -635,14 +680,26 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private func performSetup(_ message: String, operation: @escaping @MainActor (CameraSetup) async -> Void) {
+        guard !setupBusy else { return }
+        setupBusy = true
+        readinessCheck &+= 1
+        setupHeading.stringValue = message
+        setupActions.forEach { $0.isEnabled = false }
+        Task {
+            await operation(setup)
+            setupBusy = false
+            setupActions.forEach { $0.isEnabled = true }
+            refreshReadiness()
+        }
+    }
+
     @objc private func setUpCamera() {
-        setup.begin()
-        refreshReadiness()
+        performSetup("Checking the phone and setting up the camera…") { await $0.begin() }
     }
 
     @objc private func restartCameraService() {
-        setup.restartService()
-        refreshReadiness()
+        performSetup("Restarting the camera service…") { await $0.restartService() }
     }
 
     @objc private func downloadADB() {
@@ -651,13 +708,11 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func chooseADB() {
-        setup.chooseADB()
-        refreshReadiness()
+        performSetup("Checking ADB…") { await $0.chooseADB() }
     }
 
     @objc private func removeCameraSetup() {
-        setup.remove()
-        refreshReadiness()
+        performSetup("Removing camera setup…") { await $0.remove() }
     }
 
     private func populateCameraChoices() {
@@ -687,8 +742,64 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private func refreshTuning(_ saved: CameraCaptureSettings, info: AndroidCameraInfo?) {
+        for menu in [exposure, focus, balance] {
+            menu.removeAllItems()
+            menu.addItem(withTitle: "Automatic")
+            menu.lastItem?.tag = 0
+        }
+        let tuning = saved.tuning
+        if let info, let step = info.exposureStepEV {
+            for value in info.exposureSteps where value != 0 {
+                exposure.addItem(withTitle: String(format: "%+.2f EV", Double(value) * step))
+                exposure.lastItem?.tag = value
+            }
+        }
+        if let limit = info?.maximumFocus {
+            let positions = [0.0, 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 15, 20].filter { $0 < limit } + [limit]
+            for position in positions {
+                focus.addItem(withTitle: position == 0 ? "Infinity" : String(format: "%.2f D", position))
+                focus.lastItem?.representedObject = position
+            }
+        }
+        let names = [2: "Incandescent", 3: "Fluorescent", 4: "Warm fluorescent", 5: "Daylight",
+                     6: "Cloudy daylight", 7: "Twilight", 8: "Shade"]
+        for mode in info?.whiteBalanceModes ?? [] {
+            guard let title = names[mode] else { continue }
+            balance.addItem(withTitle: title)
+            balance.lastItem?.tag = mode
+        }
+        // Keep saved values during a capability refresh or while the phone is disconnected.
+        for (menu, tag) in [(exposure, tuning.exposureSteps), (balance, tuning.whiteBalance)] {
+            if !menu.selectItem(withTag: tag) {
+                menu.addItem(withTitle: "Saved (\(tag))")
+                menu.lastItem?.tag = tag
+                menu.select(menu.lastItem)
+            }
+        }
+        if let distance = tuning.focus {
+            if let item = focus.itemArray.first(where: { $0.representedObject as? Double == distance }) {
+                focus.select(item)
+            } else {
+                focus.addItem(withTitle: String(format: "Saved (%.2f D)", distance))
+                focus.lastItem?.representedObject = distance
+                focus.select(focus.lastItem)
+            }
+        }
+        for menu in [exposure, focus, balance] { menu.isEnabled = activeSerial != nil && menu.numberOfItems > 1 }
+        lensDetail.stringValue = info.map { "\($0.facing.capitalized) camera · ID \($0.id). Choose a different camera in Capture." }
+            ?? "Connect a phone to read supported camera controls."
+    }
+
+    @objc private func resetTuning() {
+        guard activeSerial != nil else { return }
+        for menu in [exposure, focus, balance] { menu.selectItem(at: 0) }
+        saveCapture()
+    }
+
     private func refreshPhoneControls(_ saved: CameraCaptureSettings) {
         let info = cameraInfo()
+        refreshTuning(saved, info: info)
         sourceSizes = [nil]
         for mode in info?.modes ?? [] where !sourceSizes.contains(mode.size) { sourceSizes.append(mode.size) }
         if let savedSize = saved.cameraSize, !sourceSizes.contains(savedSize) { sourceSizes.append(savedSize) }
@@ -744,7 +855,10 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
             facing: camera.facing, cameraID: camera.id,
             cameraSize: sourceSizes[cameraSize.selectedItem?.tag ?? 0],
             cameraZoom: cameraZoom.zoom, cameraTorch: torch.state == .on,
-            videoEncoder: encoder.selectedItem?.representedObject as? String)
+            videoEncoder: encoder.selectedItem?.representedObject as? String,
+            tuning: CameraTuning(exposureSteps: exposure.selectedItem?.tag ?? 0,
+                                 focus: focus.selectedItem?.representedObject as? Double,
+                                 whiteBalance: balance.selectedItem?.tag ?? 0))
         store.writeCapture(selected, for: activeSerial)
     }
 

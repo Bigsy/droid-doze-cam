@@ -41,6 +41,14 @@ The Setup tab follows five steps: install the app, make ADB available, connect a
 
 The login service starts USB capture only while an app uses the camera and stops it when the last stream closes. The menu bar icon shows whether the service is ready, starting, streaming, reconnecting, or needs attention. Its menu also turns mirroring, background blur and the torch on and off, sets the phone zoom with a slider and switches between the front and back camera, without opening Settings. Closing the menu bar app does not stop the service.
 
+### Pause and monitor the camera
+
+Choose **Pause Camera** in the menu bar to stop on-demand capture, even during a call or preview. The virtual camera sends black while paused. The pause survives quitting the app and restarting the Mac. Choose **Resume Camera** to allow capture again. A waiting app can immediately start the camera. Standalone CLI capture commands run independently.
+
+While streaming, open the menu to see input and output fps, dropped frames, source resolution, requested phone rate and decoder type. Rates update every two seconds. Output includes repeated and black frames sent by the extension. An older extension may show a dash until upgraded.
+
+### Camera and image settings
+
 Use **Settings → Capture** to choose the phone camera, output size, frame rate and bitrate. With a phone connected, it also reads the available source sizes, frame rates, zoom range and H.264 encoders.
 
 - **Source size:** leave Automatic selected for normal use, or choose a size reported by the phone. Output size is what the Mac video app receives.
@@ -49,6 +57,10 @@ Use **Settings → Capture** to choose the phone camera, output size, frame rate
 - **H.264 encoder:** leave Automatic selected unless you need to try another encoder listed by the phone.
 
 Camera selection, source size, phone zoom, torch and encoder are saved per phone. Zoom and torch change on the running picture, zoom when the slider is released; the other settings restart capture briefly. A running picture zooms in steps of about 6%, so it can be up to about 3% off the chosen ratio until capture next starts. Changing cameras resets source size, zoom and torch for that selection. Reported modes are hints, not guarantees; unlisted frame rates remain available to try.
+
+**Settings → Lens** offers exposure compensation, manual focus and white balance presets on supported cameras. Higher focus values bring the focus closer. Choose **Use Automatic Controls** to restore defaults. Changes restart capture briefly. Choices are saved per phone and reset when switching cameras. High-speed capture above 60 fps uses automatic lens settings.
+
+If the phone connects but sends no picture, the service can retry at lower frame rates and then smaller source sizes. The menu marks a successful retry as **Fallback**. Your saved settings and Mac output size stay the same.
 
 **Settings → Image** provides live rotation, mirroring, fit/fill, **Mac crop** and background blur with a strength slider. Mac crop enlarges the received image independently of phone-side zoom.
 
@@ -76,13 +88,15 @@ The app stops its login service for installation, then restores it and requests 
 
 DroidDozeCam uses ADB to run a temporary, checksum-verified [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy) camera helper on the phone. It is copied automatically for capture and removed on normal shutdown; **no Android app is installed**. The Mac decodes the USB video, applies image adjustments, and supplies frames to its Core Media I/O camera extension.
 
+Camera discovery loads a small checksum-verified [Camera2 helper](android/README.md). During capture the service loads it only for manual lens settings at up to 60 fps.
+
 The phone remains locked during capture on the tested device. If its lock screen lights up during a call, the service turns it off when capture ends; it leaves an unlocked phone alone.
 
 See [security and privacy](SECURITY.md) and [third-party notices](THIRD-PARTY-NOTICES.md). The inherited source also includes native UVC, iPhone Continuity Camera and optional Syphon/OBS paths; this fork focuses on Android over USB.
 
 ## Building from source
 
-You need Xcode 15+ with its macOS SDK, Swift 5.9+, and Python 3. Builds and tests run locally.
+You need Xcode 15+ with its macOS SDK, Swift 5.9+, and Python 3. GitHub Actions also runs an unsigned test build.
 
 ```bash
 git clone https://github.com/Bigsy/droid-doze-cam.git

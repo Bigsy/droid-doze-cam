@@ -344,14 +344,14 @@ final class FramePacerTests: XCTestCase {
     private func afterAFrame(at time: Double) -> FramePacer {
         var pacer = FramePacer()
         XCTAssertEqual(pacer.frameArrived(now: time, period: period), .emit)
-        pacer.emitted(now: time)
+        pacer.emitted(now: time, period: period)
         return pacer
     }
 
     func testOnTimeFramesGoOutOnArrival() {
         var pacer = afterAFrame(at: 100)
         XCTAssertEqual(pacer.frameArrived(now: 100 + period, period: period), .emit)
-        pacer.emitted(now: 100 + period)
+        pacer.emitted(now: 100 + period, period: period)
         XCTAssertEqual(pacer.frameArrived(now: 100 + period * 1.8, period: period), .emit)
     }
     func testAnEarlyFrameWaitsForTheMinimumSpacingInsteadOfBeingSkipped() throws {
@@ -372,7 +372,7 @@ final class FramePacerTests: XCTestCase {
     func testAFrameSentMeanwhileEndsTheWait() {
         var pacer = afterAFrame(at: 100)
         XCTAssertNotNil(pacer.frameArrived(now: 100 + period * 0.7, period: period))
-        pacer.emitted(now: 100 + period * 0.75)
+        pacer.emitted(now: 100 + period * 0.75, period: period)
         XCTAssertFalse(pacer.delayEnded())
         XCTAssertNotNil(pacer.frameArrived(now: 100 + period, period: period))
     }
@@ -394,7 +394,7 @@ final class FramePacerTests: XCTestCase {
             if newest != sent { delivered += 1; longestDelay = max(longestDelay, time - arrivals[newest]) }
             if let lastEmit { smallestGap = min(smallestGap, time - lastEmit) }
             sent = newest; lastEmit = time; waitingUntil = nil
-            pacer.emitted(now: time)
+            pacer.emitted(now: time, period: period)
         }
         for frame in 0..<20_000 {
             state = state &* 6364136223846793005 &+ 1442695040888963407
