@@ -10,9 +10,9 @@ The upstream project separately recorded Android → native preview → Syphon �
 
 ## Current source review
 
-### 0.1.2 development build
+### 0.1.2 release — 12 December 2026
 
-Local checks on 12 December 2026 passed the unsigned arm64 build, 108 Swift tests, 10 tooling checks and 12 CLI checks, including simulated ADB discovery and pause on demand. The missing-extension CLI check was skipped because the camera was already installed. The Android helper matched a local rebuild byte for byte. A signed installation, actual phone controls, extension delivery and the [hardware acceptance checks](ACCEPTANCE.md) remain pending.
+Local checks on 12 December 2026 passed the unsigned arm64 build, 108 Swift tests, 10 tooling checks and 12 CLI checks, including simulated ADB discovery and pause on demand. The missing-extension CLI check was skipped because the camera was already installed. The Android helper matched a local rebuild byte for byte. The signed arm64 app passed all 12 CLI checks. Apple accepted the app and DMG for notarization. Both tickets validated, Gatekeeper accepted both, and the DMG downloaded from GitHub matched the packaged file byte for byte. The updater key matched 0.1.1 and verified the DMG signature. Actual phone controls and the [hardware acceptance checks](ACCEPTANCE.md) remain pending.
 
 ### 0.1.1 release — 14 November 2026
 

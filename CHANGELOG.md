@@ -2,7 +2,7 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
-## 0.1.2 (unreleased)
+## 0.1.2 (12 December 2026)
 
 - Pause and resume on-demand capture from the menu bar, with pause remembered across logins.
 - Show live frame rates, dropped frames, decoder type and source mode.
