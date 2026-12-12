@@ -6,9 +6,13 @@ This is a static landing page. From the repository root, run
 `assets/` directory together. Relative asset URLs work under a project subpath.
 
 The [Publish website workflow](../.github/workflows/pages.yml) deploys to
-[GitHub Pages](https://bigsy.github.io/droid-doze-cam/) when a push to `main`
+[droiddozecam.bigsy.uk](https://droiddozecam.bigsy.uk/) when a push to `main`
 changes `website/` or the workflow itself. To republish the current version,
 select **Actions → Publish website → Run workflow** on `main`.
+
+GitHub Pages manages the custom domain and TLS certificate. Keep the
+Cloudflare CNAME for `droiddozecam.bigsy.uk` pointed at `bigsy.github.io`
+in DNS-only mode. The domain is set in the repository’s Pages settings.
 
 The two DMG links use GitHub’s latest release and depend on the asset name
 `DroidDozeCam-macos-arm64.dmg`. The version label reads the public releases
