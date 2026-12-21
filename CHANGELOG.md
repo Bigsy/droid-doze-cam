@@ -2,6 +2,13 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
+## Unreleased
+
+- Use less CPU during calls. Phone frames are converted, turned, scaled and blurred in one GPU pass, with the same colours as before. HDR frames still use Core Image.
+- Send Mac apps the size they ask for when it is smaller than the saved output size and has the same shape, instead of scaling every frame again in the camera extension. An app that asks for a larger size during a call restarts capture briefly.
+- Look for the person ten times a second for background blur, whatever the frame rate. The blur's edge can trail fast movement slightly more than before.
+- Redraw the menu bar icon only when the status changes, instead of every two seconds.
+
 ## 0.1.2 (12 December 2026)
 
 - Pause and resume on-demand capture from the menu bar, with pause remembered across logins.

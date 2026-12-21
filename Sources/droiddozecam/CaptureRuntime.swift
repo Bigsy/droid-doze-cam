@@ -93,7 +93,8 @@ enum CaptureRuntime {
                     liveControl: LiveCameraControl? = nil) throws -> RuntimeReport {
         let instance = c.command == "run" ? try InstanceLock() : nil
         defer { withExtendedLifetime(instance) {} }
-        let renderer = try FrameRenderer(size: c.size)
+        let outputSize = c.outputSize ?? c.size
+        let renderer = try FrameRenderer(size: outputSize)
         let syphon: PCSyphonOutput?
         if c.syphon {
             let paths = c.syphonFrameworkPath.map { [($0 as NSString).expandingTildeInPath] } ?? [
@@ -109,13 +110,13 @@ enum CaptureRuntime {
             log("Local Syphon output: \(Constants.cameraName). In OBS add a Syphon Client, then start OBS Virtual Camera.")
         } else { syphon = nil }
         let privacyFrame = syphon != nil ? try renderer.black() : nil
-        let writer = c.command == "run" ? try VirtualCameraWriter(size: c.size, fps: c.fps) : nil
+        let writer = c.command == "run" ? try VirtualCameraWriter(size: outputSize, fps: c.fps) : nil
         let mailbox = LatestValue<ArrivedFrame>(), failure = LatestValue<String>(), counters = Counters()
         let settingsStore = CameraSettingsStore()
         var savedTransform = settingsStore.read()
         let backgroundBlur = BackgroundBlurProcessor()
         var lastSettingsRead = ProcessInfo.processInfo.systemUptime
-        var reportedBlurDevice = false
+        var reportedProcessing = false, reportedBlurDevice = false
         let queue = DispatchQueue(label: "DroidDozeCam.render", qos: .userInteractive, autoreleaseFrequency: .workItem)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         let started = ProcessInfo.processInfo.systemUptime
@@ -146,7 +147,11 @@ enum CaptureRuntime {
                 else {
                     autoreleasepool {
                         do {
-                            let converted = try renderer.convert(item.pixel,
+                            if !reportedProcessing {
+                                log("Frame processing: \(renderer.processingDescription(for: item.pixel)).")
+                                reportedProcessing = true
+                            }
+                            let transform = CameraTransform(
                                 rotation: c.rotationIsExplicit ? c.rotation : savedTransform.rotation,
                                 mirror: c.mirrorIsExplicit ? c.mirror : savedTransform.mirror,
                                 fit: c.fitIsExplicit ? c.fit : savedTransform.fit,
@@ -154,13 +159,15 @@ enum CaptureRuntime {
                             let pixel: CVPixelBuffer
                             if savedTransform.backgroundBlur {
                                 if !reportedBlurDevice {
-                                    log("Background blur segmentation: \(backgroundBlur.computeDeviceDescription); compositing: \(renderer.blurCompositing)")
+                                    log("Background blur segmentation: \(backgroundBlur.computeDeviceDescription).")
                                     reportedBlurDevice = true
                                 }
-                                pixel = try backgroundBlur.apply(to: converted, radius: savedTransform.blurRadius, renderer: renderer)
+                                // The strength is saved for the chosen output size; a smaller picture needs less for the same look.
+                                let radius = Double(savedTransform.blurRadius) * Double(outputSize.width) / Double(c.size.width)
+                                pixel = try backgroundBlur.apply(to: item.pixel, transform: transform, radius: radius, renderer: renderer)
                             } else {
                                 backgroundBlur.disable()
-                                pixel = converted
+                                pixel = try renderer.process(item.pixel, transform: transform).output
                             }
                             try syphon?.publish(pixel)
                             let success = try writer?.send(pixel) ?? true
@@ -212,7 +219,9 @@ enum CaptureRuntime {
             mailbox.clear()
         }
         let destination = c.command == "run" ? "Publishing to \(Constants.cameraName)" : (c.command == "preview" ? "Live preview window; not publishing a virtual camera" : "Probe only; not publishing")
-        log("\(destination) — \(c.size), \(c.fps)fps, \(renderer.usesMetal ? "Metal" : "Core Image fallback"). Ctrl+C stops capture.")
+        log("\(destination): \(outputSize), \(c.fps)fps, \(renderer.usesMetal ? "Metal" : "Core Image fallback"). Ctrl+C stops capture.")
+        // Compile the shaders while the phone starts, not when its first frame is waiting.
+        if c.source == .android { queue.async { renderer.prepare() } }
         var backoff = RetryBackoff()
         while !cancellation.isCancelled {
             let before = counters.snapshot().0
@@ -248,6 +257,6 @@ enum CaptureRuntime {
         guard s.0 > 0, s.1 > 0 else { throw DroidDozeCamError.message("No frames were successfully processed. Run droiddozecam doctor and inspect the camera/server errors above.") }
         return RuntimeReport(source: c.source.rawValue, received:s.0, processed:s.1, queueDrops:s.2,
             mailboxReplacements:mailbox.overwritten, elapsedSeconds:elapsed, receivedFPS:Double(s.0)/elapsed,
-            outputSize:c.size.description, requestedFPS:c.fps, metal:renderer.usesMetal)
+            outputSize:outputSize.description, requestedFPS:c.fps, metal:renderer.usesMetal)
     }
 }

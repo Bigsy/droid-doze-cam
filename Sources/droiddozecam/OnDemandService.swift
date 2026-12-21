@@ -133,7 +133,7 @@ enum OnDemandService {
         var nextSettingsRead = ProcessInfo.processInfo.systemUptime + 0.5
 
         let demand: () -> Bool?
-        let requestedFrameRate: () -> Double?
+        let requestedFormat: () -> (fps: Double?, size: VideoSize?)
         // A development run keeps its status beside its demand file. In the shared location it replaced
         // the login service's status, which the service does not write again until its state changes.
         var statusDirectory = supportDirectory
@@ -141,11 +141,11 @@ enum OnDemandService {
             let directory = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
             let file = CameraDemandFile(directory: directory)
             demand = { file.current() }
-            requestedFrameRate = { nil }
+            requestedFormat = { (nil, nil) }
             statusDirectory = directory
         } else {
             demand = VirtualCameraWriter.demand
-            requestedFrameRate = VirtualCameraWriter.requestedFrameRate
+            requestedFormat = VirtualCameraWriter.requestedFormat
         }
         var refresh = original.demandDirectory == nil ? CameraListRefresh() : nil
         let status = StatusReporter(directory: statusDirectory)
@@ -178,7 +178,7 @@ enum OnDemandService {
             }
             let paused = pause.isPaused
             let wanted = policy.wantsCapture(demand: reading, paused: paused)
-            let requestedFPS = wanted ? requestedFrameRate() : nil
+            let requested = wanted ? requestedFormat() : (fps: nil, size: nil)
             var finished: CaptureSession?
             if let running = session, running.isFinished { finished = running; session = nil }
             if wanted, let failure = finished?.failure { status.set(.problem, failure, serial: policy.pinnedSerial) }
@@ -190,7 +190,7 @@ enum OnDemandService {
                 policy.adjusted(to: target)
             }
             for action in policy.update(now: now, wanted: wanted, desired: desiredCapture.captureSettings,
-                                        requestedFPS: requestedFPS, sessionFinished: finished != nil) {
+                                        requestedFPS: requested.fps, requestedSize: requested.size, sessionFinished: finished != nil) {
                 switch action {
                 case .stop(let reason):
                     log(reason)
@@ -217,7 +217,9 @@ enum OnDemandService {
                         }
                         var matched = desiredCapture
                         matched.serial = chosen?.serial ?? matched.serial
-                        matched.fps = desiredCapture.captureSettings.matching(requestedFPS: requestedFPS).fps
+                        matched.fps = desiredCapture.captureSettings.matching(requestedFPS: requested.fps).fps
+                        let outputSize = desiredCapture.captureSettings.outputSize(requested: requested.size)
+                        matched.outputSize = outputSize
                         let (selected, device) = try CaptureRuntime.resolvePhone(matched, cancellation: cancellation, preselected: chosen)
                         // Device discovery may have taken seconds.
                         guard !cancellation.isCancelled, !pause.isPaused, demand() == true else { break }
@@ -230,14 +232,16 @@ enum OnDemandService {
                             guard let serial = selected.serial else { throw DroidDozeCamError.message("Choose an authorized USB Android phone.") }
                             let tools = try AndroidTools(selected)
                             phone = device?.model ?? serial
-                            let rate = matched.fps == desiredCapture.fps ? "" : " at \(matched.fps) fps to match the app"
-                            log("Mac camera opened; starting USB capture from \(serial)\(rate).")
+                            let matches = (matched.fps == desiredCapture.fps ? [] : ["\(matched.fps) fps"])
+                                + (outputSize == desiredCapture.size ? [] : ["\(outputSize) output"])
+                            let match = matches.isEmpty ? "" : " with \(matches.joined(separator: " and ")) to match the app"
+                            log("Mac camera opened; starting USB capture from \(serial)\(match).")
                             activePhone = (tools.adb, serial)
                         }
                         let serial = selected.serial
                         status.set(.starting, phone, serial: serial)
                         lastWait = nil
-                        policy.started(desiredCapture.captureSettings, fps: matched.fps, serial: serial)
+                        policy.started(desiredCapture.captureSettings, fps: matched.fps, outputSize: outputSize, serial: serial)
                         session = CaptureSession(configuration: selected) { event in
                             switch event {
                             case .diagnostics(let stats): status.set(.streaming, phone, serial: serial, diagnostics: stats)

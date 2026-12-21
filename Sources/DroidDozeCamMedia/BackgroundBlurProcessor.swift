@@ -2,6 +2,18 @@ import Foundation
 import CoreVideo
 import CoreML
 import Vision
+import DroidDozeCamCore
+
+/// Finding the person costs more CPU than everything else done to a frame, so it runs ten times a second.
+/// The time is checked only when a frame arrives, so waiting for the full interval would round it up to
+/// the next frame and vary the rate with the camera's; the allowance keeps 30 and 60 fps at ten.
+struct SegmentationSchedule {
+    static let interval = 0.1
+    static let allowance = 0.01
+    private var last = -Double.infinity
+    func isDue(now: Double) -> Bool { now - last >= Self.interval - Self.allowance }
+    mutating func submitted(now: Double) { last = now }
+}
 
 /// Segmentation runs independently of the camera's frame clock. Rendering uses the newest
 /// completed mask, so a slow inference cannot stall the virtual camera or build a frame queue.
@@ -13,7 +25,8 @@ public final class BackgroundBlurProcessor {
     private var enabled = false
     private var working = false
     private var generation: UInt64 = 0
-    private var lastSubmitted = 0.0
+    /// Used only by the caller of `apply`.
+    private var schedule = SegmentationSchedule()
     private var lastError = 0.0
     private var usingNeuralEngine = false
     public let computeDeviceDescription: String
@@ -37,20 +50,22 @@ public final class BackgroundBlurProcessor {
         computeDeviceDescription = selectedDevice
     }
 
-    public func apply(to pixel: CVPixelBuffer, radius: Int, renderer: FrameRenderer) throws -> CVPixelBuffer {
+    /// `radius` is in output pixels.
+    public func apply(to input: CVPixelBuffer, transform: CameraTransform, radius: Double, renderer: FrameRenderer) throws -> CVPixelBuffer {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         enabled = true
         let currentMask = mask
-        let shouldSubmit = !working && now - lastSubmitted >= 1.0 / 20.0
-        if shouldSubmit {
-            working = true
-            lastSubmitted = now
-        }
+        let shouldSubmit = !working && schedule.isDue(now: now)
         let frameGeneration = generation
         lock.unlock()
 
-        if shouldSubmit {
+        // Vision needs the picture upright and framed as Mac apps see it, but not blurred.
+        let (output, sharp) = try renderer.process(input, transform: transform,
+                                                   blur: BackgroundBlur(mask: currentMask, radius: radius), keepSharp: shouldSubmit)
+        if let pixel = sharp {
+            schedule.submitted(now: now)
+            lock.lock(); working = true; lock.unlock()
             worker.async { [self, pixel] in
                 let result: CVPixelBuffer?
                 do {
@@ -74,7 +89,7 @@ public final class BackgroundBlurProcessor {
                 lock.unlock()
             }
         }
-        return try renderer.blurBackground(pixel, mask: currentMask, radius: radius)
+        return output
     }
 
     private func segment(_ pixel: CVPixelBuffer) throws -> CVPixelBuffer? {

@@ -126,6 +126,13 @@ public struct CameraCaptureSettings: Equatable, Sendable {
         return CameraCaptureSettings(size: size, fps: 30, bitrate: bitrate, facing: facing, cameraID: cameraID,
             cameraSize: cameraSize, cameraZoom: cameraZoom, cameraTorch: cameraTorch, videoEncoder: videoEncoder, tuning: tuning)
     }
+    /// The size to send to Mac apps while they take `requested`. Rendering at the app's size saves the camera
+    /// extension from scaling every frame. Another shape keeps the saved size, so its framing does not change.
+    public func outputSize(requested: VideoSize?) -> VideoSize {
+        guard let requested, VideoSize.supported.contains(requested), requested.width < size.width,
+              requested.width * size.height == requested.height * size.width else { return size }
+        return requested
+    }
     /// The same capture with another phone zoom or torch.
     public func withCameraControls(zoom: Double? = nil, torch: Bool? = nil) -> CameraCaptureSettings {
         CameraCaptureSettings(size: size, fps: fps, bitrate: bitrate, facing: facing, cameraID: cameraID, cameraSize: cameraSize,
@@ -268,6 +275,8 @@ public struct Configuration: Equatable, Sendable {
     public var device: String?
     public var serial: String?
     public var size = VideoSize.hd
+    /// The size sent to Mac apps when it differs from `size`, which also sets what the phone is asked for.
+    public var outputSize: VideoSize?
     public var sizeIsExplicit = false
     public var fps = 30
     public var fpsIsExplicit = false

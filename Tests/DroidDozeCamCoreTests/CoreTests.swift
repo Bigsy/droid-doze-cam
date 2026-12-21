@@ -301,6 +301,30 @@ final class OnDemandPolicyTests: XCTestCase {
         policy.started(fullHD, fps: 60)
         XCTAssertEqual(policy.update(now: 1, wanted: true, desired: fullHD, requestedFPS: 30, sessionFinished: false), [])
     }
+    func testThePictureIsRenderedAtASmallerAppsSize() {
+        XCTAssertEqual(fullHD.outputSize(requested: .hd), .hd)
+        // A larger app gets the saved size, and so does one with another shape, whose framing would change.
+        for requested in [VideoSize.fullHD, .qhd, .ultraHD, .vga, VideoSize(width: 960, height: 540), nil] {
+            XCTAssertEqual(fullHD.outputSize(requested: requested), .fullHD)
+        }
+        let vga = CameraCaptureSettings(size: .vga, fps: 30, bitrate: 8_000_000, facing: "back")
+        XCTAssertEqual(vga.outputSize(requested: .hd), .vga)
+    }
+    func testOnlyALargerAppRestartsTheStream() {
+        var policy = OnDemandPolicy()
+        func update(_ now: Double, _ size: VideoSize?, finished: Bool = false) -> [OnDemandPolicy.Action] {
+            policy.update(now: now, wanted: true, desired: fullHD, requestedSize: size, sessionFinished: finished)
+        }
+        XCTAssertEqual(update(0, .hd), [.start])
+        policy.started(fullHD, outputSize: .hd)
+        for size in [VideoSize.hd, .vga, nil] { XCTAssertEqual(update(0.2, size), []) }
+        XCTAssertEqual(update(0.4, .fullHD), [.stop("The Mac app asked for 1920x1080; restarting the USB stream.")])
+        XCTAssertEqual(update(0.6, .fullHD), [])
+        XCTAssertEqual(update(0.8, .fullHD, finished: true), [.start])
+        policy.started(fullHD, outputSize: .fullHD)
+        // The saved size is the most the service sends, so an app asking for more changes nothing.
+        for size in [VideoSize.hd, .fullHD, .ultraHD] { XCTAssertEqual(update(1, size), []) }
+    }
     func testZoomAndTorchTakenByTheRunningSessionNeedNoRestart() {
         let zoomed = CameraCaptureSettings(size: .hd, fps: 30, bitrate: 8_000_000, facing: "back", cameraZoom: 2, cameraTorch: true)
         XCTAssertTrue(hd.sameExceptCameraControls(as: zoomed))

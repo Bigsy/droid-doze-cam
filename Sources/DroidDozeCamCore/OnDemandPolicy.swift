@@ -15,6 +15,7 @@ public struct OnDemandPolicy {
     private var stopReason: StopReason?
     private var activeSettings: CameraCaptureSettings?
     private var activeFPS = 0
+    private var activeSize = VideoSize.hd
     private var nextAttempt = 0.0
 
     public init() {}
@@ -34,10 +35,10 @@ public struct OnDemandPolicy {
         return try ADBDevice.select(devices, serial: pinnedSerial)
     }
 
-    /// `sessionFinished` reports that the current session's capture thread has exited. `requestedFPS` is the
-    /// Mac app's frame rate, nil when unknown.
+    /// `sessionFinished` reports that the current session's capture thread has exited. `requestedFPS` and
+    /// `requestedSize` are what the Mac app takes, nil when unknown.
     public mutating func update(now: Double, wanted: Bool, desired: CameraCaptureSettings, requestedFPS: Double? = nil,
-                                sessionFinished: Bool) -> [Action] {
+                                requestedSize: VideoSize? = nil, sessionFinished: Bool) -> [Action] {
         var actions: [Action] = []
         if hasSession && sessionFinished {
             if stopReason == .cameraClosed { actions.append(.sleepPhoneScreen) }
@@ -56,6 +57,11 @@ public struct OnDemandPolicy {
                 // A slower app needs no restart: the camera extension already drops the extra frames.
                 stopReason = .settingsChanged
                 actions.append(.stop("The Mac app asked for \(Int(requestedFPS.rounded())) fps; restarting the USB stream."))
+            } else if wanted && stopReason == nil, let requestedSize, requestedSize.width > activeSize.width,
+                      desired.outputSize(requested: requestedSize).width > activeSize.width {
+                // A smaller app needs no restart: the camera extension scales the picture down.
+                stopReason = .settingsChanged
+                actions.append(.stop("The Mac app asked for \(requestedSize); restarting the USB stream."))
             }
         } else if wanted && now >= nextAttempt {
             actions.append(.start)
@@ -63,10 +69,11 @@ public struct OnDemandPolicy {
         return actions
     }
 
-    /// `fps` is the rate the phone was asked for when it differs from the saved settings.
-    public mutating func started(_ settings: CameraCaptureSettings, fps: Int? = nil, serial: String? = nil) {
+    /// `fps` is the rate the phone was asked for and `outputSize` the size sent to Mac apps, when they differ
+    /// from the saved settings.
+    public mutating func started(_ settings: CameraCaptureSettings, fps: Int? = nil, outputSize: VideoSize? = nil, serial: String? = nil) {
         pinnedSerial = serial
-        hasSession = true; activeSettings = settings; activeFPS = fps ?? settings.fps
+        hasSession = true; activeSettings = settings; activeFPS = fps ?? settings.fps; activeSize = outputSize ?? settings.size
     }
     public mutating func startFailed(now: Double) { nextAttempt = now + Self.retryDelay }
 

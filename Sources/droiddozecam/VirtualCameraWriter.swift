@@ -32,6 +32,15 @@ private enum CMIOProperties {
         guard CMIOObjectGetPropertyData(object, &address, 0, nil, UInt32(MemoryLayout<Float64>.size), &used, &value) == noErr else { return nil }
         return value
     }
+    static func size(_ stream: CMIOStreamID) -> VideoSize? {
+        var address = address(UInt32(kCMIOStreamPropertyFormatDescription)), used: UInt32 = 0
+        // The caller must release the format.
+        var value: Unmanaged<CMFormatDescription>?
+        let result = CMIOObjectGetPropertyData(stream, &address, 0, nil, UInt32(MemoryLayout.size(ofValue: value)), &used, &value)
+        guard result == noErr, let value else { return nil }
+        let size = CMVideoFormatDescriptionGetDimensions(value.takeRetainedValue())
+        return VideoSize(width: Int(size.width), height: Int(size.height))
+    }
     static func direction(_ stream: CMIOStreamID) throws -> UInt32 {
         var address = address(UInt32(kCMIOStreamPropertyDirection)), value: UInt32 = 0, used: UInt32 = 0
         try VideoFrames.check(CMIOObjectGetPropertyData(stream, &address, 0, nil, 4, &used, &value), "Read stream direction")
@@ -74,12 +83,12 @@ final class VirtualCameraWriter {
         let selector = Constants.outputCountCode.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         return CMIOProperties.string(device, selector).flatMap(UInt64.init)
     }
-    /// The frame rate a Mac app set on the camera's source stream (direction 1), or nil when it cannot be read.
-    /// Apps set it before they start streaming; without an app it still holds the last app's rate.
-    static func requestedFrameRate() -> Double? {
+    /// The frame rate and size a Mac app set on the camera's source stream (direction 1), nil where they cannot
+    /// be read. Apps set them before they start streaming; without an app they still hold the last app's choice.
+    static func requestedFormat() -> (fps: Double?, size: VideoSize?) {
         guard let device = try? findDevice(), let streams = try? CMIOProperties.ids(device, UInt32(kCMIODevicePropertyStreams)),
-              let source = streams.first(where: { (try? CMIOProperties.direction($0)) == 1 }) else { return nil }
-        return CMIOProperties.double(source, UInt32(kCMIOStreamPropertyFrameRate))
+              let source = streams.first(where: { (try? CMIOProperties.direction($0)) == 1 }) else { return (nil, nil) }
+        return (CMIOProperties.double(source, UInt32(kCMIOStreamPropertyFrameRate)), CMIOProperties.size(source))
     }
     init(size: VideoSize, fps: Int) throws {
         guard let device = try Self.findDevice() else {

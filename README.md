@@ -71,7 +71,7 @@ The default output is **1080p at up to 60 fps**. When the receiving app uses 30 
   <img src="docs/images/capture.png" width="556" alt="Capture settings showing 1080p, 60 fps, 20 Mbps, automatic back camera, automatic source size and encoder, and 1× zoom.">
 </p>
 
-- **Output size** sets what Mac apps receive. **Source size** sets what the phone captures. Leave source size and **H.264 encoder** on Automatic unless you need a specific mode.
+- **Output size** sets the largest picture Mac apps receive. **Source size** sets what the phone captures. Leave source size and **H.264 encoder** on Automatic unless you need a specific mode.
 - **Camera zoom** happens on the phone before encoding. Drag the slider or enter a ratio to one decimal place. The phone decides whether to switch lenses or zoom digitally. Live zoom changes in roughly 6% steps, so it can be about 3% off until capture restarts.
 - **Torch** turns on the light if the selected camera supports it. Torch and zoom changes apply live, with zoom taking effect when you release the slider. Other capture changes briefly restart the picture.
 
