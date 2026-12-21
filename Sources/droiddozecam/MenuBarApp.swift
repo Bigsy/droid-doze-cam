@@ -26,6 +26,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
     private var menuPhone = CameraSetup.knownPhones.first
     private let statusFile = ServiceStatusFile(directory: supportDirectory)
     private var statusTimer: Timer?
+    /// What the menu bar shows now, as its symbol and title.
+    private var shownStatus: (symbol: String, title: String)?
 
     override init() {
         super.init()
@@ -196,7 +198,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
         serviceState.title = title
         serviceDetail.title = detail ?? ""
         serviceDetail.isHidden = detail == nil
-        if let button = statusItem.button {
+        // Setting an image redraws the menu bar item on every display, even when it is the same image.
+        if let button = statusItem.button, shownStatus.map({ $0 != (symbol, title) }) ?? true {
+            shownStatus = (symbol, title)
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "DroidDozeCam: \(title)")
                 ?? NSImage(systemSymbolName: "video", accessibilityDescription: "DroidDozeCam")
             button.toolTip = "DroidDozeCam: \(title)"
