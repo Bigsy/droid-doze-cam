@@ -6,7 +6,7 @@ public enum DroidDozeCamError: Error, LocalizedError, Equatable {
 }
 
 public enum Constants {
-    public static let version = "0.1.2"
+    public static let version = "0.1.3"
     public static let cameraName = "DroidDozeCam"
     // Stable across restarts and updates; meeting applications persist these identifiers.
     public static let deviceUUID = "6BC32819-3803-4B4E-8B86-094FCBA5CF70"

@@ -2,7 +2,7 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
-## Unreleased
+## 0.1.3 (22 December 2026)
 
 - Use less CPU during calls. Phone frames are converted, turned, scaled and blurred in one GPU pass, with the same colours as before. HDR frames still use Core Image.
 - Send Mac apps the size they ask for when it is smaller than the saved output size and has the same shape, instead of scaling every frame again in the camera extension. An app that asks for a larger size during a call restarts capture briefly.

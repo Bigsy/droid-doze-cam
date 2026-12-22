@@ -42,7 +42,7 @@ def assemble(output, binary_dir, team, bundle_id, build_number, scrcpy_server=No
     group = team + "." + bundle_id
     extension = app / "Contents/Library/SystemExtensions" / (ext_id + ".systemextension")
     common = {"CFBundleDevelopmentRegion": "en", "CFBundleInfoDictionaryVersion": "6.0",
-              "CFBundleShortVersionString": "0.1.2", "CFBundleVersion": build_number,
+              "CFBundleShortVersionString": "0.1.3", "CFBundleVersion": build_number,
               "LSMinimumSystemVersion": "13.0", "NSHumanReadableCopyright": "Copyright 2026 DroidDozeCam contributors; upstream notices in LICENSE.txt"}
     host_info = dict(common, CFBundleIdentifier=bundle_id, CFBundleName="DroidDozeCam", CFBundleDisplayName="DroidDozeCam",
                      CFBundleExecutable="droiddozecam", CFBundlePackageType="APPL", CFBundleIconFile="DroidDozeCam.icns", LSUIElement=True,
