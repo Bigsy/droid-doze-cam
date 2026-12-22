@@ -29,7 +29,12 @@ mkdir "$STAGE/content" "$STAGE/mount"
 ditto "$APP" "$STAGE/content/DroidDozeCam.app"
 ln -s /Applications "$STAGE/content/Applications"
 DMG="$STAGE/DroidDozeCam-macos-arm64.dmg"
-hdiutil create -volname DroidDozeCam -srcfolder "$STAGE/content" -fs HFS+ -format UDZO "$DMG"
+# The newer diskutil command creates a UDIF image that notarytool accepts on macOS 27.
+if diskutil image create from --help >/dev/null 2>&1; then
+  diskutil image create from --format UDZO --volumeName DroidDozeCam "$STAGE/content" "$DMG"
+else
+  hdiutil create -volname DroidDozeCam -srcfolder "$STAGE/content" -fs HFS+ -format UDZO "$DMG"
+fi
 codesign --sign "$SIGN_IDENTITY" --timestamp "$DMG"
 codesign --verify --strict "$DMG"
 xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait --output-format json > "$STAGE/notary.json"
