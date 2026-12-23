@@ -29,6 +29,8 @@ screen after changing the layout.
 - `devices.svg` draws the phone, cable and laptop around the sample image.
 - `video-call.webp` is a fictional video call generated with OpenAI image generation.
   The background blur mask in `subject.svg` follows this caller in the 16:9 demo.
+- `menu.webp` and `settings.webp` show the app with sample data. The preview picture is `video-call.webp`.
+  They match `menu.png` and `preview.webp` in `docs/images`.
 - The DM Sans variable Latin font is from Fontsource and includes its
   [SIL Open Font License](assets/dm-sans-license.txt).
 - The Apple and GitHub marks come from [Simple Icons 13.21.0](https://github.com/simple-icons/simple-icons/tree/13.21.0).

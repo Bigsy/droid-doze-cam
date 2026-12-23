@@ -323,6 +323,14 @@ output { font-variant-numeric: tabular-nums; color: var(--accent); min-width: 2.
 .is-locked .wallpaper { opacity: 0; }
 figcaption { font-size: .875rem; color: var(--muted); text-align: center; padding: 1rem 0 0 10%; }
 
+/* App screenshots */
+.app { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8%; padding-bottom: clamp(5rem, 9vw, 9rem); }
+.app-copy > p { font-size: 1.125rem; margin: 1rem 0 2rem; max-width: 36ch; }
+.app img { display: block; height: auto; max-width: 100%; filter: drop-shadow(0 12px 40px #6b4ffa3d); }
+.app-copy img { width: 18.75rem; }
+.app figure img { width: 32rem; margin-inline: auto; }
+.app figcaption { padding-left: 0; }
+
 /* Setup and support */
 #setup {
   padding: clamp(4rem, 6vw, 6rem) 0;
@@ -405,7 +413,9 @@ footer .brand { font-size: 1.15rem; color: var(--ink); margin-right: auto; }
   .actions { margin-top: 1.5rem; }
   .scene { position: relative; width: min(100%, 40rem); margin: 1.4rem auto 0; left: auto; transform: none; }
   .demo, .faq { grid-template-columns: auto; gap: 2rem; }
-  .demo { max-width: 38rem; }
+  .demo, .app { max-width: 38rem; }
+  .app { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+  .app-copy img { margin-inline: auto; }
   .demo-copy { display: contents; }
   .demo .eyebrow { margin-bottom: -1.2rem; }
   .demo-copy > p { margin: -.9rem 0 0; }
