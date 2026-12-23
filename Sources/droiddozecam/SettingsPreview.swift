@@ -22,6 +22,9 @@ final class SettingsPreview: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
         let picture = NSView(frame: bounds)
         video.videoGravity = .resizeAspect
         video.backgroundColor = NSColor.black.cgColor
@@ -116,7 +119,7 @@ final class SettingsPreview: NSView {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == attempt else { return }
                 self.stop()
-                self.show("The preview stopped. \(reason) Untick Show preview and tick it again.")
+                self.show("The preview stopped. \(reason) Turn Show preview off and on again.")
             }
         }
         sessionQueue.async {

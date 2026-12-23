@@ -6,6 +6,10 @@
 
 **[Download for Mac](https://github.com/Bigsy/droid-doze-cam/releases/latest/download/DroidDozeCam-macos-arm64.dmg)** · [Try the interactive demo](https://droiddozecam.bigsy.uk/#demo) · [Release notes](https://github.com/Bigsy/droid-doze-cam/releases/latest) · [Troubleshooting](#troubleshooting)
 
+<p align="center">
+  <img src="docs/images/preview.webp" width="480" alt="DroidDozeCam Settings with the preview open above the framing and background controls. The preview shows a simulated call.">
+</p>
+
 ## What you need
 
 - **Mac with Apple silicon** running macOS 13 or later. The signed, notarized download is a developer preview. Intel Macs are unverified.
@@ -43,11 +47,15 @@ Back in **Settings → Setup**, check that **App**, **ADB** and **Phone** have g
 
 When Setup says **Ready for calls**, select **DroidDozeCam** in your video app’s camera menu. Position the phone, lock it and check that the picture continues.
 
-**Next time**, plug in the locked phone and open your video app. Capture starts when an app requests video and stops when the last stream closes. **Show preview** in Settings also starts capture. Untick it or close Settings when you’re done framing the shot.
+**Next time**, plug in the locked phone and open your video app. Capture starts when an app requests video and stops when the last stream closes. **Show preview** in Settings also starts capture. Turn it off or close Settings when you’re done framing the shot.
 
 ## During a call
 
 Click **DroidDozeCam in the menu bar** to switch cameras, adjust zoom, turn on the torch, mirror the picture or blur the background. Your Mac processes video locally. DroidDozeCam doesn’t record or upload it. Your call app controls what it shares.
+
+<p align="center">
+  <img src="docs/images/menu.png" width="300" alt="DroidDozeCam menu with sample streaming statistics and the pause, mirror, background blur, torch, zoom and camera controls.">
+</p>
 
 **Pause Camera** stops on-demand capture and sends black frames to any open call or preview. The pause survives an app quit or Mac restart. **Resume Camera** lets a waiting app start the camera immediately. Quitting the menu bar app alone leaves the camera service running.
 
@@ -108,7 +116,7 @@ Rotate or mirror the picture, choose Fit or Fill, or adjust background blur stre
 | Phone missing or unauthorized | Check the data cable and USB debugging. Reconnect, unlock the phone and approve this Mac again if prompted. |
 | macOS is waiting for approval | Choose **Open Camera Extensions…**. Enable DroidDozeCam in **System Settings → General → Login Items & Extensions → Camera Extensions**. On older macOS versions, check **Privacy & Security**. |
 | Camera missing from video apps | Check all five items in **Settings → Setup**. If it asks for a restart, macOS did not start the camera extension and only a restart brings it back. Use the signed release. An unsigned build can’t activate the extension. |
-| Webcam ready but preview unavailable | Choose **Reopen App for Preview**, then tick **Show preview** again. This refreshes the camera list without stopping the service. |
+| Webcam ready but preview unavailable | Choose **Reopen App for Preview**, then turn on **Show preview** again. This refreshes the camera list without stopping the service. |
 | Black picture | Check for **Resume Camera** in the menu bar. Check Android camera access and close other apps using the phone camera. |
 | Still no picture | Try automatic source size and encoder, 30 fps, 1× phone zoom and torch off. Then choose **Settings → Setup → Restart Service**. |
 

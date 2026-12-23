@@ -260,11 +260,11 @@ final class CameraSetup: NSObject {
         } else if !camera { guidance = "Choose Set Up Camera to request the webcam. If macOS asks for approval, open Camera Extensions and enable DroidDozeCam."
         } else { guidance = "Select DroidDozeCam in your video app. Your phone can stay locked." }
         return CameraReadiness(items: [
-            .init(name: "1. App", detail: !installed ? "Move to Applications" : !server ? "Camera helper missing" : "Installed", ready: installed && server),
-            .init(name: "2. ADB", detail: adb == nil ? "Download ADB below" : "Available", ready: adb != nil),
-            .init(name: "3. Phone", detail: phoneDetail, ready: phoneReady),
-            .init(name: "4. Service", detail: service ? "Starts automatically" : "Choose Set Up Camera", ready: service),
-            .init(name: "5. Webcam", detail: extensionState.detail, ready: camera)
+            .init(name: "App", detail: !installed ? "Move to Applications" : !server ? "Camera helper missing" : "Installed", ready: installed && server),
+            .init(name: "ADB", detail: adb == nil ? "Download ADB below" : "Available", ready: adb != nil),
+            .init(name: "Phone", detail: phoneDetail, ready: phoneReady),
+            .init(name: "Service", detail: service ? "Starts automatically" : "Choose Set Up Camera", ready: service),
+            .init(name: "Webcam", detail: extensionState.detail, ready: camera)
         ], guidance: guidance, extensionState: extensionState)
     }
 

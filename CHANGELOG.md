@@ -4,6 +4,8 @@ User-facing changes are recorded here. The initial release is a developer previe
 
 ## Unreleased
 
+- Redesign Settings with toolbar tabs, grouped cards and switches. The camera's status and the preview stay above every tab, and the window fits the tab it shows.
+- Show the camera's status and streaming statistics in a header at the top of the menu.
 - Replace the camera extension during an update even though macOS keeps the old one open. The app asks an idle older extension to exit first. Before, it told you to quit camera apps, which could never work because Control Center also holds the extension.
 - Extensions from 0.1.3 and earlier cannot step aside. The app asks before replacing one of those, because the camera may then be unavailable until the Mac restarts.
 - Say that a restart is needed when macOS has enabled the camera extension but not started it. Setup and `install-extension` reported success or offered steps that could not help.

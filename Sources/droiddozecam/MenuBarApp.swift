@@ -8,16 +8,15 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
     private let updater = AppUpdater()
     private lazy var settings = CameraSettingsWindow(setup: setup, updater: updater)
     private let updateItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
-    private let serviceState = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let serviceDetail = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let statusHeader = NSMenuItem()
+    private let statusView = StatusMenuView()
     private let pause = CameraPause(directory: supportDirectory)
     private let pauseItem = NSMenuItem(title: "Pause Camera", action: #selector(togglePause), keyEquivalent: "")
-    private let diagnostics = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let videoMode = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let mirrorItem = NSMenuItem(title: "Mirror", action: #selector(toggleMirror), keyEquivalent: "")
     private let blurItem = NSMenuItem(title: "Blur Background", action: #selector(toggleBlur), keyEquivalent: "")
     private let torchItem = NSMenuItem(title: "Torch", action: #selector(toggleTorch), keyEquivalent: "")
     private let zoomItem = NSMenuItem()
+    private let zoomLabel = NSTextField(labelWithString: "Zoom")
     private let zoomControl = CameraZoomControl(frame: NSRect(x: 72, y: 3, width: 216, height: 24))
     private let cameraItem = NSMenuItem(title: "Switch Front/Back Camera", action: #selector(switchCamera), keyEquivalent: "")
     private let store = CameraSettingsStore()
@@ -32,23 +31,14 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
     override init() {
         super.init()
         let menu = NSMenu()
-        let heading = NSMenuItem(title: "DroidDozeCam", action: nil, keyEquivalent: "")
-        heading.isEnabled = false
-        menu.addItem(heading)
-        serviceState.isEnabled = false
-        serviceDetail.isEnabled = false
-        menu.addItem(serviceState)
-        for item in [diagnostics, videoMode] {
-            item.isEnabled = false
-            menu.addItem(item)
-        }
+        statusHeader.view = statusView
+        menu.addItem(statusHeader)
+        menu.addItem(.separator())
         pauseItem.target = self
-        menu.addItem(serviceDetail)
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         // Zoom is a slider in the menu, so the picture can be watched while it is dragged.
         let zoomRow = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 30))
-        let zoomLabel = NSTextField(labelWithString: "Zoom")
         zoomLabel.font = .menuFont(ofSize: 0)
         zoomLabel.frame = NSRect(x: 21, y: 6, width: 48, height: 18)
         zoomControl.showReadoutOnly()
@@ -110,6 +100,10 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
     private func showPhoneControls() {
         let saved = store.readCapture(for: menuPhone)
         torchItem.state = saved.cameraTorch ? .on : .off
+        // macOS 27 indents titles past a tick column only while something is ticked.
+        if #available(macOS 27, *) {
+            zoomLabel.frame.origin.x = [mirrorItem, blurItem, torchItem].contains { $0.state == .on } ? 27 : 14
+        }
         let range = settings.phoneZoomRange(for: menuPhone, saved: saved)
         zoomControl.configure(minimum: range.lowerBound, maximum: range.upperBound, selected: saved.cameraZoom)
         zoomControl.isEnabled = menuPhone != nil
@@ -184,20 +178,19 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
 
     @objc private func updateServiceStatus() {
         let status = statusFile.read()
-        let (title, detail, symbol) = describe(status)
+        let (title, detail, symbol, tone) = describe(status)
         pauseItem.title = pause.isPaused ? "Resume Camera" : "Pause Camera"
         let stats = status.flatMap { kill($0.pid, 0) == 0 ? $0.diagnostics : nil }
-        diagnostics.isHidden = stats == nil
-        videoMode.isHidden = stats == nil
-        if let stats {
+        let statistics = stats.map { stats in
             let input = String(format: "%.1f", stats.inputFPS)
-            let output = stats.outputFPS.map { String(format: "%.1f", $0) } ?? "—"
-            diagnostics.title = "FPS in \(input) · out \(output) · \(stats.dropped) dropped"
-            videoMode.title = (stats.fallback ? "Fallback · " : "") + "\(stats.source) · \(stats.decoder) decode"
+            let output = stats.outputFPS.map { String(format: "%.1f", $0) } ?? "-"
+            return "FPS in \(input) · out \(output) · \(stats.dropped) dropped\n"
+                + (stats.fallback ? "Fallback · " : "") + "\(stats.source) · \(stats.decoder) decode"
         }
-        serviceState.title = title
-        serviceDetail.title = detail ?? ""
-        serviceDetail.isHidden = detail == nil
+        if statusView.show(symbol: symbol, tone: tone, state: title, detail: detail, statistics: statistics) {
+            statusItem.menu?.itemChanged(statusHeader)
+        }
+        settings.showStatus(title, tone: tone)
         // Setting an image redraws the menu bar item on every display, even when it is the same image.
         if let button = statusItem.button, shownStatus.map({ $0 != (symbol, title) }) ?? true {
             shownStatus = (symbol, title)
@@ -207,21 +200,21 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
         }
     }
 
-    private func describe(_ status: ServiceStatus?) -> (title: String, detail: String?, symbol: String) {
+    private func describe(_ status: ServiceStatus?) -> (title: String, detail: String?, symbol: String, tone: NSColor) {
         // A status left by a service that has exited is stale.
         guard let status, kill(status.pid, 0) == 0 else {
             return setup.needsFirstRunSetup
-                ? ("Camera not set up", "Open Settings to set it up.", "video.slash")
-                : ("Camera service not running", "Settings → Setup can restart it.", "video.slash")
+                ? ("Camera not set up", "Open Settings to set it up.", "video.slash", .systemGray)
+                : ("Camera service not running", "Settings → Setup can restart it.", "video.slash", .systemOrange)
         }
         switch status.state {
-        case .paused, .pausedInUse: return ("Camera paused", nil, "video.slash.fill")
-        case .extensionUnavailable: return ("Webcam unavailable", status.detail, "exclamationmark.triangle")
-        case .idle: return ("Ready for a Mac app", nil, "video")
-        case .starting: return ("Starting \(status.detail)…", nil, "video.fill")
-        case .streaming: return ("Streaming from \(status.detail)", nil, "video.fill")
-        case .reconnecting: return ("Reconnecting to the phone…", status.detail, "video.badge.ellipsis")
-        case .problem: return ("Camera in use, phone unavailable", status.detail, "exclamationmark.triangle")
+        case .paused, .pausedInUse: return ("Camera paused", nil, "video.slash.fill", .systemGray)
+        case .extensionUnavailable: return ("Webcam unavailable", status.detail, "exclamationmark.triangle", .systemOrange)
+        case .idle: return ("Ready for a Mac app", nil, "video", .systemBlue)
+        case .starting: return ("Starting \(status.detail)…", nil, "video.fill", .systemBlue)
+        case .streaming: return ("Streaming from \(status.detail)", nil, "video.fill", .systemGreen)
+        case .reconnecting: return ("Reconnecting to the phone…", status.detail, "video.badge.ellipsis", .systemOrange)
+        case .problem: return ("Camera in use, phone unavailable", status.detail, "exclamationmark.triangle", .systemOrange)
         }
     }
 
@@ -230,9 +223,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuI
 }
 
 @MainActor
-private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
+final class CameraSettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private let updater: AppUpdater
-    private let automaticUpdates = NSButton(checkboxWithTitle: "Automatically check for updates", target: nil, action: nil)
+    private let automaticUpdates = NSSwitch()
     private let checkUpdates = NSButton(title: "Check for Updates…", target: nil, action: nil)
     private let updateDetail = NSTextField(wrappingLabelWithString: "")
     private struct CameraChoice {
@@ -242,13 +235,24 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     }
     private let store = CameraSettingsStore()
     private let setup: CameraSetup
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 600),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsLayout.width + 2 * SettingsLayout.margin, height: 600),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    private let tabs = NSTabView(frame: .zero)
-    private let showPreview = NSButton(checkboxWithTitle: "Show preview", target: nil, action: nil)
+    private struct Pane {
+        let title: String
+        let symbol: String
+        let view: NSView
+    }
+    private var panes: [Pane] = []
+    private var shownPane: NSView?
+    private let header = SettingsCard()
+    private let statusDot = NSImageView()
+    private let statusTitle = NSTextField(labelWithString: "Camera")
+    private let showPreview = NSSwitch()
     private let preview = SettingsPreview(frame: .zero)
     private let previewHeight: NSLayoutConstraint
-    private let readiness = NSStackView()
+    private let previewGap: NSLayoutConstraint
+    private let readiness = SettingsCard()
+    private let setupIcon = NSImageView()
     private let setupHeading = NSTextField(labelWithString: "Checking setup…")
     private let setupGuidance = NSTextField(wrappingLabelWithString: "")
     private let extensionSettings = NSButton(title: "Open Camera Extensions…", target: nil, action: nil)
@@ -269,7 +273,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     private let balance = NSPopUpButton(frame: .zero, pullsDown: false)
     private let lensDetail = NSTextField(wrappingLabelWithString: "")
     private let cameraZoom = CameraZoomControl(frame: .zero)
-    private let torch = NSButton(checkboxWithTitle: "Torch", target: nil, action: nil)
+    private let torch = NSSwitch()
     private let capabilities = NSTextField(wrappingLabelWithString: "Connect a phone to discover camera modes and encoders.")
     private var cameraLoad: UInt64 = 0
     private var readinessCheck: UInt64 = 0
@@ -285,8 +289,8 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     private let rotation = NSPopUpButton(frame: .zero, pullsDown: false)
     private let fit = NSPopUpButton(frame: .zero, pullsDown: false)
     private let zoom = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let mirror = NSButton(checkboxWithTitle: "Mirror horizontally", target: nil, action: nil)
-    private let backgroundBlur = NSButton(checkboxWithTitle: "Blur background", target: nil, action: nil)
+    private let mirror = NSSwitch()
+    private let backgroundBlur = NSSwitch()
     private let blurStrength = NSSlider(value: 24, minValue: Double(CameraTransform.blurRadii.lowerBound),
                                         maxValue: Double(CameraTransform.blurRadii.upperBound), target: nil, action: nil)
 
@@ -294,11 +298,11 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         self.setup = setup
         self.updater = updater
         previewHeight = preview.heightAnchor.constraint(equalToConstant: 0)
+        previewGap = preview.topAnchor.constraint(equalTo: header.bottomAnchor)
         super.init()
         window.title = "DroidDozeCam Settings"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.center()
         setup.onStatusChanged = { [weak self] in self?.refreshReadiness() }
         preview.onCameraMissing = { [weak self] in self?.refreshReadiness() }
 
@@ -332,9 +336,10 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
             control.action = #selector(saveCapture)
         }
         cameraZoom.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        blurStrength.widthAnchor.constraint(equalToConstant: 220).isActive = true
         cameraZoom.target = self; cameraZoom.action = #selector(saveCapture)
         torch.target = self; torch.action = #selector(saveCapture)
-        capabilities.textColor = .secondaryLabelColor
+        SettingsLayout.style(note: capabilities)
         blurStrength.isContinuous = true // The stream picks up the new strength within half a second.
         for control: NSControl in [rotation, fit, zoom, blurStrength] {
             control.target = self
@@ -345,53 +350,42 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         mirror.action = #selector(saveAppearance)
         backgroundBlur.target = self
         backgroundBlur.action = #selector(saveAppearance)
-        let captureTitle = heading("Capture")
-        let captureRows = NSStackView(views: [
-            row("Output size", resolution), row("Frame rate", frameRate),
-            row("Bitrate", bitrate), row("Camera", facing), row("Source size", cameraSize),
-            row("H.264 encoder", encoder), row("Camera zoom", cameraZoom), torch
-        ])
-        captureRows.orientation = .vertical
-        captureRows.alignment = .leading
-        captureRows.spacing = 9
-
-        let appearanceTitle = heading("Image")
-        let appearanceRows = NSStackView(views: [
-            row("Rotation", rotation), row("Framing", fit), row("Mac crop", zoom),
-            mirror, backgroundBlur, row("Blur strength", blurStrength)
-        ])
-        appearanceRows.orientation = .vertical
-        appearanceRows.alignment = .leading
-        appearanceRows.spacing = 9
-
-        let captureNote = NSTextField(wrappingLabelWithString:
-            "Saves automatically. Zoom and torch change on the running picture, zoom when released; other changes restart capture briefly.")
-        captureNote.textColor = .secondaryLabelColor
         frameRate.toolTip = "Maximum capture rate. Calls using 30 fps or less request 30 fps from the phone. 120 fps requires a supported high-speed mode; 4K supports up to 60 fps. Reported modes are not guaranteed."
         cameraSize.toolTip = "Resolution captured on the phone before scaling to the output size. Leave Automatic selected unless you need a specific mode."
         encoder.toolTip = "Leave Automatic selected unless you need to try another H.264 encoder."
         cameraZoom.toolTip = "Zoom on the phone before encoding. Lens switching depends on the phone. Release to apply. A running picture zooms in steps of about 6%, so it can be slightly off until capture next starts."
         torch.toolTip = "Turns on the light if the selected phone camera supports it."
-        addTab("Capture", views: [captureTitle, captureRows, capabilities, captureNote])
+        addPane("Capture", symbol: "video", views: [
+            SettingsHeading("Camera"),
+            SettingsCard([SettingsRow("Camera", facing), SettingsRow("Source size", cameraSize),
+                          SettingsRow("Camera zoom", cameraZoom), SettingsRow("Torch", torch)]),
+            capabilities,
+            SettingsHeading("Quality"),
+            SettingsCard([SettingsRow("Output size", resolution), SettingsRow("Frame rate", frameRate),
+                          SettingsRow("Bitrate", bitrate), SettingsRow("H.264 encoder", encoder)]),
+            SettingsLayout.note("Saves automatically. Zoom and torch change on the running picture, zoom when released; other changes restart capture briefly.")
+        ])
 
-        lensDetail.textColor = .secondaryLabelColor
-        let lensNote = NSTextField(wrappingLabelWithString:
+        SettingsLayout.style(note: lensDetail)
+        let lensNote = SettingsLayout.note(
             "The phone applies these settings when capture starts. Changes briefly restart the picture. High-speed capture uses automatic controls. Focus is in diopters. Higher values focus closer.")
-        lensNote.textColor = .secondaryLabelColor
         let resetLens = NSButton(title: "Use Automatic Controls", target: self, action: #selector(resetTuning))
-        addTab("Lens", views: [heading("Phone camera"), lensDetail, row("Exposure", exposure),
-                               row("Focus", focus), row("White balance", balance), resetLens, lensNote])
+        addPane("Lens", symbol: "camera.aperture", views: [
+            SettingsHeading("Phone camera"),
+            SettingsCard([SettingsRow("Exposure", exposure), SettingsRow("Focus", focus), SettingsRow("White balance", balance)]),
+            lensDetail, resetLens, lensNote
+        ])
 
-        let imageNote = NSTextField(wrappingLabelWithString:
-            "Mac crop enlarges the received image. Camera zoom in Capture asks the phone to zoom before encoding; lens switching depends on the phone. Background blur runs on this Mac.")
-        imageNote.textColor = .secondaryLabelColor
-        addTab("Image", views: [appearanceTitle, appearanceRows, imageNote])
+        addPane("Image", symbol: "photo", views: [
+            SettingsHeading("Framing"),
+            SettingsCard([SettingsRow("Rotation", rotation), SettingsRow("Framing", fit), SettingsRow("Mac crop", zoom),
+                          SettingsRow("Mirror horizontally", mirror)]),
+            SettingsLayout.note("Mac crop enlarges the received image. Camera zoom in Capture asks the phone to zoom before encoding; lens switching depends on the phone."),
+            SettingsHeading("Background"),
+            SettingsCard([SettingsRow("Blur background", backgroundBlur), SettingsRow("Blur strength", blurStrength)]),
+            SettingsLayout.note("Background blur runs on this Mac.")
+        ])
 
-        setupHeading.font = .boldSystemFont(ofSize: 16)
-        setupGuidance.textColor = .secondaryLabelColor
-        readiness.orientation = .vertical
-        readiness.alignment = .leading
-        readiness.spacing = 12
         let refresh = NSButton(title: "Refresh", target: self, action: #selector(refreshReadiness))
         setUp.target = self
         setUp.action = #selector(setUpCamera)
@@ -400,57 +394,160 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         let choose = NSButton(title: "Choose Existing…", target: self, action: #selector(chooseADB))
         let remove = NSButton(title: "Remove Camera Setup…", target: self, action: #selector(removeCameraSetup))
         setupActions = [setUp, restartService, download, choose, remove, refresh, reopenPreview]
-        let setupButtons = NSStackView(views: [setUp, extensionSettings, reopenPreview, refresh])
-        setupButtons.spacing = 10
+        let setupButtons = SettingsLayout.buttons([setUp, extensionSettings, reopenPreview, refresh])
         extensionSettings.target = self
         extensionSettings.action = #selector(openExtensionSettings)
         extensionSettings.isHidden = true
         reopenPreview.target = self
         reopenPreview.action = #selector(reopenForPreview)
         reopenPreview.isHidden = true
-        let adbButtons = NSStackView(views: [download, choose])
-        adbButtons.spacing = 10
-        let maintenance = NSStackView(views: [restartService, remove])
-        maintenance.spacing = 10
-        let divider = NSBox()
-        divider.boxType = .separator
-        divider.widthAnchor.constraint(equalToConstant: 480).isActive = true
-        addTab("Setup", views: [setupHeading, setupGuidance, readiness, setupButtons, divider,
-                               heading("ADB on this Mac"), adbButtons, heading("Maintenance"), maintenance])
+        setupIcon.symbolConfiguration = .init(pointSize: 32, weight: .regular)
+        showSetupIcon(ready: false)
+        addPane("Setup", symbol: "checklist", views: [
+            SettingsLayout.banner(setupIcon, title: setupHeading, detail: setupGuidance),
+            readiness, setupButtons,
+            SettingsHeading("Maintenance"),
+            SettingsCard([
+                SettingsRow("ADB on this Mac", detail: "Connects to the phone over USB", SettingsLayout.buttons([download, choose])),
+                SettingsRow("Camera service", detail: "Starts when you log in", restartService),
+                SettingsRow("Uninstall", detail: "Removes the service and webcam", remove)
+            ])
+        ])
 
         checkUpdates.target = updater
         checkUpdates.action = #selector(AppUpdater.checkForUpdates)
         automaticUpdates.target = self
         automaticUpdates.action = #selector(toggleAutomaticUpdates)
         let releases = NSButton(title: "GitHub Releases", target: self, action: #selector(openReleases))
-        let updateButtons = NSStackView(views: [checkUpdates, releases])
-        updateButtons.spacing = 10
-        updateDetail.textColor = .secondaryLabelColor
-        addTab("Updates", views: [heading("DroidDozeCam \(Constants.version)"), updateButtons, automaticUpdates, updateDetail])
+        let appIcon = NSImageView()
+        appIcon.image = NSApplication.shared.applicationIconImage
+        appIcon.imageScaling = .scaleProportionallyUpOrDown
+        SettingsLayout.style(note: updateDetail)
+        addPane("Updates", symbol: "arrow.down.circle", views: [
+            SettingsLayout.banner(appIcon, title: NSTextField(labelWithString: "DroidDozeCam"),
+                                  detail: NSTextField(wrappingLabelWithString: "Version \(Constants.version)")),
+            SettingsCard([SettingsRow("Automatically check for updates", automaticUpdates)]),
+            updateDetail, SettingsLayout.buttons([checkUpdates, releases])
+        ])
         updater.onChange = { [weak self] in self?.refreshUpdates() }
         refreshUpdates()
 
         showPreview.target = self
         showPreview.action = #selector(togglePreview)
-        showPreview.toolTip = "Shows the picture Mac apps receive. The phone camera runs while this is ticked."
+        showPreview.toolTip = "Shows the picture Mac apps receive. The phone camera runs while this is on."
         preview.isHidden = true
         let content = window.contentView!
-        for view: NSView in [showPreview, preview, tabs] {
+        statusDot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        statusDot.symbolConfiguration = .init(pointSize: 9, weight: .regular)
+        statusTitle.font = .systemFont(ofSize: 13, weight: .medium)
+        statusTitle.lineBreakMode = .byTruncatingTail
+        statusTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        showPreview.setAccessibilityLabel("Show preview")
+        let status = SettingsLayout.buttons([statusDot, statusTitle])
+        let previewSwitch = SettingsLayout.buttons([NSTextField(labelWithString: "Show preview"), showPreview])
+        let bar = NSView()
+        for view in [status, previewSwitch] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(view)
+            view.centerYAnchor.constraint(equalTo: bar.centerYAnchor).isActive = true
+        }
+        header.show([bar])
+        for view: NSView in [header, preview] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            showPreview.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            showPreview.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
-            preview.topAnchor.constraint(equalTo: showPreview.bottomAnchor, constant: 6),
+            bar.heightAnchor.constraint(equalToConstant: Self.headerHeight),
+            status.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
+            previewSwitch.leadingAnchor.constraint(greaterThanOrEqualTo: status.trailingAnchor, constant: 12),
+            previewSwitch.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -14),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: SettingsLayout.margin),
+            header.widthAnchor.constraint(equalToConstant: SettingsLayout.width),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: Self.gap),
+            previewGap,
             preview.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             preview.widthAnchor.constraint(equalTo: preview.heightAnchor, multiplier: 16.0 / 9.0),
-            previewHeight,
-            tabs.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            tabs.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            tabs.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 6),
-            tabs.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
+            previewHeight
         ])
+
+        let toolbar = NSToolbar(identifier: "Settings")
+        toolbar.delegate = self
+        toolbar.allowsUserCustomization = false
+        toolbar.displayMode = .iconAndLabel
+        window.toolbarStyle = .preference
+        window.toolbar = toolbar
+        select("Capture")
+        window.center()
+    }
+
+    // MARK: Panes
+
+    private static let headerHeight: CGFloat = 44
+    private static let gap: CGFloat = 16
+
+    private func addPane(_ title: String, symbol: String, views: [NSView]) {
+        panes.append(Pane(title: title, symbol: symbol, view: SettingsLayout.pane(views)))
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { panes.map { .init($0.title) } }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarAllowedItemIdentifiers(toolbar) }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarAllowedItemIdentifiers(toolbar) }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard let pane = panes.first(where: { $0.title == identifier.rawValue }) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = pane.title
+        item.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: pane.title)
+        item.target = self
+        item.action = #selector(choosePane)
+        return item
+    }
+
+    @objc private func choosePane(_ item: NSToolbarItem) { select(item.itemIdentifier.rawValue) }
+
+    /// Only the shown pane is in the window, so a hidden pane's default button cannot take Return.
+    func select(_ title: String) {
+        guard let pane = panes.first(where: { $0.title == title }), pane.view !== shownPane else { return }
+        window.toolbar?.selectedItemIdentifier = .init(title)
+        window.makeFirstResponder(nil) // Commits a zoom ratio still being typed.
+        shownPane?.removeFromSuperview()
+        shownPane = pane.view
+        let content = window.contentView!
+        content.addSubview(pane.view)
+        NSLayoutConstraint.activate([
+            pane.view.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: SettingsLayout.margin),
+            pane.view.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: Self.gap)
+        ])
+        fitWindow(animate: true)
+    }
+
+    private func contentHeight(_ pane: NSView) -> CGFloat {
+        Self.gap + Self.headerHeight + previewGap.constant + previewHeight.constant + Self.gap
+            + pane.fittingSize.height + SettingsLayout.margin
+    }
+
+    /// Sizes the window to its pane, keeping the title bar where it is unless the window would leave the screen.
+    private func fitWindow(animate: Bool = false) {
+        guard let shownPane else { return }
+        let change = (contentHeight(shownPane) - window.contentLayoutRect.height).rounded()
+        guard change != 0 else { return }
+        var frame = window.frame
+        frame.size.height += change
+        frame.origin.y -= change
+        if let visible = window.screen?.visibleFrame {
+            frame.origin.y = max(frame.origin.y, min(visible.minY, visible.maxY - frame.height))
+        }
+        window.setFrame(frame, display: true, animate: animate && window.isVisible
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    /// What the menu bar says the camera is doing.
+    func showStatus(_ title: String, tone: NSColor) {
+        guard statusTitle.stringValue != title || statusDot.contentTintColor != tone else { return }
+        statusTitle.stringValue = title
+        statusTitle.toolTip = title
+        statusDot.contentTintColor = tone
     }
 
     private func refreshUpdates() {
@@ -464,25 +561,24 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
     @objc private func openReleases() { NSWorkspace.shared.open(URL(string: "https://github.com/Bigsy/droid-doze-cam/releases")!) }
     @objc private func togglePreview() { setPreview(showPreview.state == .on) }
 
-    /// The window grows by the height of the picture and keeps its title bar where it is. The picture
-    /// is as wide as the tabs when the screen has room, and smaller on a short screen.
-    private func setPreview(_ shown: Bool) {
-        let old = previewHeight.constant
-        var height: CGFloat = 0
-        if shown {
-            let room = window.screen?.visibleFrame.height ?? .greatestFiniteMagnitude
-            height = max(160, min(312, room - (window.frame.height - old)))
-        }
+    /// The picture is as wide as the cards when the screen has room beside the tallest pane, and smaller
+    /// on a short screen, so it stays the same size when the pane changes.
+    func layOutPreview(_ shown: Bool) {
         showPreview.state = shown ? .on : .off
         preview.isHidden = !shown
-        previewHeight.constant = height
-        var frame = window.frame
-        frame.size.height += height - old
-        frame.origin.y -= height - old
-        if let visible = window.screen?.visibleFrame {
-            frame.origin.y = max(frame.origin.y, min(visible.minY, visible.maxY - frame.height))
+        previewHeight.constant = 0
+        previewGap.constant = shown ? 12 : 0
+        if shown {
+            let room = window.screen?.visibleFrame.height ?? .greatestFiniteMagnitude
+            let chrome = window.frame.height - window.contentLayoutRect.height
+            let tallest = panes.map { contentHeight($0.view) }.max() ?? 0
+            previewHeight.constant = max(160, min(SettingsLayout.width * 9 / 16, room - chrome - tallest)).rounded()
         }
-        window.setFrame(frame, display: true)
+        fitWindow()
+    }
+
+    private func setPreview(_ shown: Bool) {
+        layOutPreview(shown)
         if shown { preview.start() } else { preview.stop() }
     }
 
@@ -491,49 +587,10 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { refreshReadiness() }
 
-    private func addTab(_ title: String, views: [NSView]) {
-        let item = NSTabViewItem(identifier: title)
-        item.label = title
-        let content = NSView(frame: .zero)
-        let stack = NSStackView(views: views)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 14
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 18)
-        ])
-        for view in views where view is NSTextField {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-        item.view = content
-        tabs.addTabViewItem(item)
-    }
-
-    private func heading(_ title: String) -> NSTextField {
-        let field = NSTextField(labelWithString: title)
-        field.font = .boldSystemFont(ofSize: 13)
-        return field
-    }
-
-    private func row(_ title: String, _ control: NSControl) -> NSStackView {
-        let label = NSTextField(labelWithString: title)
-        label.widthAnchor.constraint(equalToConstant: 110).isActive = true
-        let view = NSStackView(views: [label, control])
-        view.orientation = .horizontal
-        view.alignment = .centerY
-        view.spacing = 16
-        control.widthAnchor.constraint(greaterThanOrEqualToConstant: 215).isActive = true
-        return view
-    }
-
     func show(setupTab: Bool = false) {
         loadControls()
         refreshReadiness()
-        if setupTab { tabs.selectTabViewItem(withIdentifier: "Setup") }
+        if setupTab { select("Setup") }
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
         loadCameraCapabilities()
@@ -581,6 +638,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         backgroundBlur.state = appearance.backgroundBlur ? .on : .off
         blurStrength.integerValue = appearance.blurRadius
         blurStrength.isEnabled = appearance.backgroundBlur
+        fitWindow()
     }
 
     /// Asking the phone for its cameras takes seconds, so it runs off the main thread. The phone is the
@@ -590,6 +648,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
         let load = cameraLoad
         capabilities.isHidden = false
         capabilities.stringValue = "Reading phone capabilities…"
+        fitWindow()
         let inUse = CameraSetup.phoneInUse(ServiceStatusFile(directory: supportDirectory).read())
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result {
@@ -613,6 +672,7 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
                     self.capabilities.isHidden = false
                     self.capabilities.stringValue = "Phone unavailable. Check Setup to reconnect."
                 }
+                self.fitWindow()
             }
         }
     }
@@ -632,38 +692,44 @@ private final class CameraSettingsWindow: NSObject, NSWindowDelegate {
             let report = CameraSetup.readiness()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.readinessCheck == check else { return }
-                self.setupHeading.stringValue = report.ready ? "Ready for calls" : "Finish setup"
-                self.setupGuidance.stringValue = report.guidance
-                self.extensionSettings.isHidden = !(report.extensionState == .approvalRequired ||
-                    (report.extensionState == .unavailable && report.items[3].ready))
-                let reopen = self.preview.refreshCameraAvailability(systemCameraAvailable: report.extensionState == .available)
-                self.reopenPreview.isHidden = !reopen
-                self.setUp.isHidden = reopen || report.extensionState == .approvalRequired || report.extensionState == .restartRequired
-                if reopen {
-                    self.setupHeading.stringValue = report.ready ? "Webcam ready · refresh preview" : "Finish setup"
-                    self.setupGuidance.stringValue = report.guidance + " Reopen this app to refresh its preview camera list. The camera service keeps running."
-                }
-                for view in self.readiness.arrangedSubviews {
-                    self.readiness.removeArrangedSubview(view)
-                    view.removeFromSuperview()
-                }
-                for item in report.items {
-                    let icon = NSImageView(image: NSImage(systemSymbolName: item.ready ? "checkmark.circle.fill" : "circle", accessibilityDescription: item.ready ? "Ready" : "Needs attention")!)
-                    icon.contentTintColor = item.ready ? .systemGreen : .secondaryLabelColor
-                    icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-                    let name = NSTextField(labelWithString: item.name)
-                    name.font = .systemFont(ofSize: 13, weight: .medium)
-                    name.widthAnchor.constraint(equalToConstant: 85).isActive = true
-                    let detail = NSTextField(wrappingLabelWithString: item.detail)
-                    detail.textColor = .secondaryLabelColor
-                    detail.widthAnchor.constraint(equalToConstant: 335).isActive = true
-                    let line = NSStackView(views: [icon, name, detail])
-                    line.spacing = 10
-                    line.alignment = .centerY
-                    self.readiness.addArrangedSubview(line)
-                }
+                self.showReadiness(report)
             }
         }
+    }
+
+    private func showSetupIcon(ready: Bool) {
+        setupIcon.image = NSImage(systemSymbolName: ready ? "checkmark.seal.fill" : "wrench.and.screwdriver.fill", accessibilityDescription: nil)
+        setupIcon.contentTintColor = ready ? .systemGreen : .controlAccentColor
+    }
+
+    func showReadiness(_ report: CameraReadiness) {
+        setupHeading.stringValue = report.ready ? "Ready for calls" : "Finish setup"
+        setupGuidance.stringValue = report.guidance
+        showSetupIcon(ready: report.ready)
+        extensionSettings.isHidden = !(report.extensionState == .approvalRequired ||
+            (report.extensionState == .unavailable && report.items[3].ready))
+        let reopen = preview.refreshCameraAvailability(systemCameraAvailable: report.extensionState == .available)
+        reopenPreview.isHidden = !reopen
+        setUp.isHidden = reopen || report.extensionState == .approvalRequired || report.extensionState == .restartRequired
+        // The next step is the highlighted button; once everything is ready there is none.
+        setUp.keyEquivalent = report.ready ? "" : "\r"
+        extensionSettings.keyEquivalent = setUp.isHidden && !extensionSettings.isHidden ? "\r" : ""
+        if reopen {
+            setupHeading.stringValue = report.ready ? "Webcam ready · refresh preview" : "Finish setup"
+            setupGuidance.stringValue = report.guidance + " Reopen this app to refresh its preview camera list. The camera service keeps running."
+        }
+        readiness.show(report.items.map { item in
+            let icon = NSImageView(image: NSImage(systemSymbolName: item.ready ? "checkmark.circle.fill" : "circle", accessibilityDescription: item.ready ? "Ready" : "Needs attention")!)
+            icon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+            icon.contentTintColor = item.ready ? .systemGreen : .tertiaryLabelColor
+            icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            let detail = NSTextField(wrappingLabelWithString: item.detail)
+            detail.textColor = .secondaryLabelColor
+            detail.alignment = .right
+            detail.preferredMaxLayoutWidth = 360
+            return SettingsRow(item.name, symbol: icon, detail)
+        })
+        fitWindow()
     }
 
     @objc private func openExtensionSettings() { setup.openExtensionSettings() }
