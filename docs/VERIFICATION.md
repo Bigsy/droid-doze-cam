@@ -10,11 +10,15 @@ The upstream project separately recorded Android → native preview → Syphon �
 
 ## Current source review
 
+### 0.1.4 release — 23 December 2026
+
+The unsigned arm64 build, 123 Swift tests, 10 tooling checks and 12 CLI checks passed. The Developer ID signed app passed all 12 CLI checks, with the missing-extension check skipped because the camera was already installed. Apple accepted the app and DMG for notarization. Both tickets validated, Gatekeeper accepted both, and packaging verified the mounted app and Applications shortcut. The DMG downloaded from GitHub matched the local file byte for byte. Sparkle verified the DMG and signed feed with the existing release key. Fresh-Mac installation, live phone capture and an upgrade to this notarized release remain pending.
+
 ### 0.1.3 release — 22 December 2026
 
 Local checks passed the unsigned arm64 build, 116 Swift tests, 10 tooling checks and 12 CLI integration checks. The signed app passed the same 12 CLI checks. The missing-extension check was skipped because the camera was already installed. Apple accepted the app and DMG for notarization, both tickets validated, and Gatekeeper accepted both. Packaging verified the mounted app and Applications shortcut. The DMG downloaded from GitHub matched the packaged file byte for byte, and Sparkle verified the signed DMG and feed using the existing release key. Live phone capture, fresh-Mac installation and a Sparkle upgrade to 0.1.3 remain pending.
 
-### Camera extension handover (23 December 2026, unreleased)
+### Camera extension handover (23 December 2026, included in 0.1.4)
 
 On macOS 26.7.3 the 0.1.1 extension stayed running with Chrome, Gather, Lolgato and DroidDozeCam's own processes stopped, because Control Center and `PerfPowerServices` kept it open. Forcing the 0.1.3 release over it lost the camera: launchd refused the new job 2 ms before the old process was gone, and activating the same build again did nothing.
 
