@@ -14,6 +14,12 @@ The upstream project separately recorded Android → native preview → Syphon �
 
 Local checks passed the unsigned arm64 build, 116 Swift tests, 10 tooling checks and 12 CLI integration checks. The signed app passed the same 12 CLI checks. The missing-extension check was skipped because the camera was already installed. Apple accepted the app and DMG for notarization, both tickets validated, and Gatekeeper accepted both. Packaging verified the mounted app and Applications shortcut. The DMG downloaded from GitHub matched the packaged file byte for byte, and Sparkle verified the signed DMG and feed using the existing release key. Live phone capture, fresh-Mac installation and a Sparkle upgrade to 0.1.3 remain pending.
 
+### Camera extension handover (23 December 2026, unreleased)
+
+On macOS 26.7.3 the 0.1.1 extension stayed running with Chrome, Gather, Lolgato and DroidDozeCam's own processes stopped, because Control Center and `PerfPowerServices` kept it open. Forcing the 0.1.3 release over it lost the camera: launchd refused the new job 2 ms before the old process was gone, and activating the same build again did nothing.
+
+With the handover, a development-signed build replaced another through `scripts/install.sh` and the camera stayed available. The system log shows the old extension exiting on request about 0.4 seconds before macOS replaced it, and no refused job. The full local test script passed. The prompt for extensions from 0.1.3 or earlier, a Sparkle update between two notarized builds, and a phone call on this build have not been checked.
+
 ### 0.1.2 release — 12 December 2026
 
 Local checks on 12 December 2026 passed the unsigned arm64 build, 108 Swift tests, 10 tooling checks and 12 CLI checks, including simulated ADB discovery and pause on demand. The missing-extension CLI check was skipped because the camera was already installed. The Android helper matched a local rebuild byte for byte. The signed arm64 app passed all 12 CLI checks. Apple accepted the app and DMG for notarization. Both tickets validated, Gatekeeper accepted both, and the DMG downloaded from GitHub matched the packaged file byte for byte. The updater key matched 0.1.1 and verified the DMG signature. Actual phone controls and the [hardware acceptance checks](ACCEPTANCE.md) remain pending.

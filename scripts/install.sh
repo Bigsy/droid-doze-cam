@@ -93,18 +93,8 @@ if pgrep -f '^/Applications/DroidDozeCam[.]app/Contents/MacOS/[^/ ]+( |$)' >/dev
   echo "Quit running DroidDozeCam commands before installing." >&2
   exit 1
 fi
-# Replacing a running extension can leave no camera until the next build; macOS unloads it once idle.
-for attempt in $(seq 1 60); do
-  if ! pgrep -f '/com[.]hedworth[.]usbwakecam[.]camera[.]systemextension/Contents/MacOS/[^/ ]+( |$)' >/dev/null; then break; fi
-  sleep 0.5
-done
-EXTENSION_RUNNING=0
-if pgrep -f '/com[.]hedworth[.]usbwakecam[.]camera[.]systemextension/Contents/MacOS/[^/ ]+( |$)' >/dev/null; then
-  EXTENSION_RUNNING=1
-  echo "The current camera extension is still running, so an app still has a camera open (often a browser or a call app)." >&2
-fi
 # An approved extension can be replaced without a prompt. Do it before the login service restarts,
-# because serve and the menu bar app keep the old extension running.
+# because an extension that is sending video does not step aside for the new one.
 EXTENSION_APPROVED=0
 if systemextensionsctl list 2>/dev/null | grep -q "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist").camera .*\[activated enabled\]"; then
   EXTENSION_APPROVED=1
@@ -159,26 +149,17 @@ for OLD_BACKUP in /Applications/.droiddozecam-backup.*; do
 done
 if [[ -n "$BACKUP" ]]; then echo "Replaced the previous app."; fi
 if [[ "$(cat "$ROOT/dist/build-mode.txt")" == --signed ]]; then
-  if [[ "$EXTENSION_RUNNING" == 1 ]]; then
-    echo "Installed the app, but not its camera extension: the current one is still running and keeps working."
-    echo "To replace it, quit apps that use a camera (browsers and call apps too) and run this install again."
-    echo "Do not run droiddozecam install-extension while it is running; Mac apps can lose the camera."
-  elif [[ "$EXTENSION_APPROVED" == 1 ]]; then
+  if [[ "$EXTENSION_APPROVED" == 1 ]]; then
     EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' /Applications/DroidDozeCam.app/Contents/Info.plist)
-    "/Applications/DroidDozeCam.app/Contents/MacOS/$EXECUTABLE" install-extension
-    # The login service restarts when this script exits. A service that starts before Mac apps can see
-    # the new camera never finds it, and its own retry runs at most once in ten minutes.
-    CAMERA_VISIBLE=0
-    for attempt in $(seq 1 30); do
-      if "/Applications/DroidDozeCam.app/Contents/MacOS/$EXECUTABLE" status 2>/dev/null | grep -q 'Virtual camera visible: true'; then
-        CAMERA_VISIBLE=1
-        break
-      fi
-      sleep 0.5
-    done
-    if [[ "$CAMERA_VISIBLE" == 0 ]]; then
-      echo "The new camera is not visible to Mac apps yet. If it stays missing, use Restart Service in Settings, Setup." >&2
-    fi
+    # Returns once Mac apps can see the new camera. The login service restarts when this script exits;
+    # one that starts before then never finds the camera, and its own retry runs at most once in ten minutes.
+    EXTENSION_RESULT=0
+    "/Applications/DroidDozeCam.app/Contents/MacOS/$EXECUTABLE" install-extension || EXTENSION_RESULT=$?
+    case "$EXTENSION_RESULT" in
+      0) ;;
+      2) echo "Installed. Restart the Mac to finish replacing the camera extension; the camera is unavailable until then." >&2 ;;
+      *) echo "Installed the app, but not its camera extension. See the message above." >&2 ;;
+    esac
   else
     echo "Installed. Run as your normal user: droiddozecam install-extension"
   fi

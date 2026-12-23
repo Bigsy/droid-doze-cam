@@ -142,7 +142,7 @@ struct DroidDozeCamMain {
             } else if c.command == "install-extension" || c.command == "uninstall-extension" {
                 let task = ExtensionManager(activate:c.command == "install-extension", force:c.force) { exit($0) }
                 manager = task
-                do { try task.submit() } catch { log(error.localizedDescription); exit(1) }
+                Task { do { try await task.submit() } catch { log(error.localizedDescription); exit(1) } }
             } else {
                 let frames: PreviewFrames?
                 if c.command == "preview" {
@@ -172,7 +172,7 @@ struct DroidDozeCamMain {
     droiddozecam status [--json]                Inspect extension registration and virtual camera visibility
     droiddozecam menu                           Show the menu bar settings app (also opens from Finder)
     droiddozecam install-extension [--force]   Activate the signed, bundled camera system extension (approval required);
-                                               refuses to replace one that is still running unless forced
+                                               asks an older one to exit first; --force replaces it even if it does not
     droiddozecam uninstall-extension           Request extension deactivation (may require a reboot)
     droiddozecam run [OPTIONS]                  Publish to "\(Constants.cameraName)"; Ctrl+C stops
     droiddozecam serve [OPTIONS]                Start USB capture only while a Mac app uses the camera

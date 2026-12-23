@@ -107,7 +107,7 @@ Rotate or mirror the picture, choose Fit or Fill, or adjust background blur stre
 | --- | --- |
 | Phone missing or unauthorized | Check the data cable and USB debugging. Reconnect, unlock the phone and approve this Mac again if prompted. |
 | macOS is waiting for approval | Choose **Open Camera Extensions…**. Enable DroidDozeCam in **System Settings → General → Login Items & Extensions → Camera Extensions**. On older macOS versions, check **Privacy & Security**. |
-| Camera missing from video apps | Check all five items in **Settings → Setup**. Use the signed release. An unsigned build can’t activate the extension. |
+| Camera missing from video apps | Check all five items in **Settings → Setup**. If it asks for a restart, macOS did not start the camera extension and only a restart brings it back. Use the signed release. An unsigned build can’t activate the extension. |
 | Webcam ready but preview unavailable | Choose **Reopen App for Preview**, then tick **Show preview** again. This refreshes the camera list without stopping the service. |
 | Black picture | Check for **Resume Camera** in the menu bar. Check Android camera access and close other apps using the phone camera. |
 | Still no picture | Try automatic source size and encoder, 30 fps, 1× phone zoom and torch off. Then choose **Settings → Setup → Restart Service**. |
@@ -124,7 +124,7 @@ Connect it and run **Set Up Camera…** again. The service only uses phones you�
 
 Choose **Check for Updates…** in the menu bar or opt in to daily checks in **Settings → Updates**. [Sparkle](https://sparkle-project.org/documentation/) verifies signed updates from GitHub Releases. You choose when to install. Older versions without the updater need a manual install first.
 
-Close previews and camera apps before updating. The app stops its login service for installation and restores it on relaunch. Settings and downloaded ADB are retained. If another app keeps the previous extension open, close camera apps and reopen DroidDozeCam. Follow any macOS approval or restart prompt.
+Close previews and camera apps before updating. The app stops its login service for installation and restores it on relaunch. Settings and downloaded ADB are retained. Updating from 0.1.3 or earlier, the app asks before it replaces the camera extension, because you may have to restart your Mac to get the camera back. Choose **Later** to keep using the previous one. Follow any macOS approval or restart prompt.
 
 To uninstall, choose **Settings → Setup → Remove Camera Setup…**. Once macOS has deactivated the extension, restart if requested and remove the app from Applications.
 

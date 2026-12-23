@@ -2,6 +2,12 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
+## Unreleased
+
+- Replace the camera extension during an update even though macOS keeps the old one open. The app asks an idle older extension to exit first. Before, it told you to quit camera apps, which could never work because Control Center also holds the extension.
+- Extensions from 0.1.3 and earlier cannot step aside. The app asks before replacing one of those, because the camera may then be unavailable until the Mac restarts.
+- Say that a restart is needed when macOS has enabled the camera extension but not started it. Setup and `install-extension` reported success or offered steps that could not help.
+
 ## 0.1.3 (22 December 2026)
 
 - Use less CPU during calls. Phone frames are converted, turned, scaled and blurred in one GPU pass, with the same colours as before. HDR frames still use Core Image.

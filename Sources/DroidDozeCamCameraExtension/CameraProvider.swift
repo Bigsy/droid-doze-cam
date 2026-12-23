@@ -14,6 +14,7 @@ private let cameraLog = Logger(subsystem: "com.hedworth.usbwakecam", category: "
 final class CameraProvider: NSObject, CMIOExtensionProviderSource {
     private(set) var provider: CMIOExtensionProvider!
     private var camera: CameraDevice!
+    private var handover: CameraHandoverObserver?
     let workQueue = DispatchQueue(label: "DroidDozeCam.extension", qos: .userInteractive, autoreleaseFrequency: .workItem)
     private let key = DispatchSpecificKey<UInt8>()
     override init() {
@@ -22,6 +23,11 @@ final class CameraProvider: NSObject, CMIOExtensionProviderSource {
         provider = CMIOExtensionProvider(source: self, clientQueue: workQueue)
         do { camera = try CameraDevice(owner: self); try provider.addDevice(camera.device) }
         catch { fatalError("DroidDozeCam extension initialization: \(error)") }
+        handover = CameraHandoverObserver(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, queue: workQueue) { [weak self] in
+            guard let self, self.camera.isIdle else { return }
+            cameraLog.notice("Exiting so a newer camera extension can replace this one.")
+            exit(0)
+        }
     }
     func sync<T>(_ block: () throws -> T) rethrows -> T {
         if DispatchQueue.getSpecific(key: key) != nil { return try block() }
@@ -58,6 +64,8 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
     private static let countProperty = CMIOExtensionProperty(rawValue: "4cc_\(Constants.outputCountCode)_glob_0000")
     private var framesSent: UInt64 = 0
     private static let demandProperty = CMIOExtensionProperty(rawValue: Constants.demandPropertyName)
+    /// No app is using the camera and nothing is sending it frames.
+    var isIdle: Bool { sourceUsers == 0 && sinkUsers == 0 }
     init(owner: CameraProvider) throws {
         self.owner = owner; renderer = try FrameRenderer(size: .hd)
         super.init()

@@ -65,6 +65,8 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate, NSMenuItemValidation {
     }
 }
 
+enum ExtensionReplacement: Equatable { case ready, restartRequired, stillRunning, failed(String?) }
+
 /// Persist before stopping launchd's KeepAlive job. The next menu launch recovers it even if
 /// installation was interrupted. Extension activation runs before any UI enumerates cameras.
 @MainActor
@@ -82,6 +84,9 @@ final class AppUpdateMaintenance {
     private let identifier: String
     private let command: (String, [String]) throws -> CommandResult
     var onIssue: ((String, String) -> Void)?
+    /// Replaced by tests, which must not activate an extension or show an alert.
+    lazy var replaceExtension: (_ force: Bool) async -> ExtensionReplacement = { [unowned self] in await self.activateExtension(force: $0) }
+    var confirmForcedReplacement: () -> Bool = AppUpdateMaintenance.askToForceReplacement
 
     init(directory: URL = supportDirectory, servicePlist: URL = CameraSetup.servicePlist,
          build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
@@ -168,39 +173,23 @@ final class AppUpdateMaintenance {
                         completion()
                         return
                     }
-                    // The old menu and service are gone, but other apps may still hold a camera open.
-                    for _ in 0..<30 {
-                        if !RunningCameraExtension.builds(identifier: identifier).contains(where: { $0 != build }) { break }
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                    }
-                    if RunningCameraExtension.builds(identifier: identifier).contains(where: { $0 != build }) {
-                        finish(pending, clear: false)
-                        show("Camera update waiting", "The app updated. Quit camera apps and reopen DroidDozeCam to finish updating its camera extension. The previous extension remains available.")
-                        completion()
-                        return
-                    }
-                    let state = pending
-                    let manager = ExtensionManager(activate: true) { [weak self] result in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            guard let self else { completion(); return }
-                            self.extensionManager = nil
-                            self.finish(state, clear: result == 0 || result == 2)
-                            if result == 2 {
-                                self.show("Restart required", "Restart your Mac to finish updating the camera extension.")
-                            } else if result != 0 {
-                                self.show("Camera update needs attention", "Reopen DroidDozeCam to retry. Check System Settings for a camera extension approval request.")
-                            }
+                    var result = await replaceExtension(false)
+                    if result == .stillRunning {
+                        guard confirmForcedReplacement() else {
+                            finish(pending, clear: false)
                             completion()
+                            return
                         }
+                        result = await replaceExtension(true)
                     }
-                    extensionManager = manager
-                    do { try manager.submit() }
-                    catch {
-                        extensionManager = nil
-                        finish(pending, clear: false)
-                        show("Camera update needs attention", error.localizedDescription)
-                        completion()
+                    finish(pending, clear: result == .ready || result == .restartRequired)
+                    switch result {
+                    case .ready: break
+                    case .restartRequired: show("Restart required", "Restart your Mac to finish updating the camera extension. The \(Constants.cameraName) camera is unavailable until then.")
+                    case .stillRunning: show("Camera update needs attention", "The previous camera extension is still running. Restart your Mac, then reopen DroidDozeCam.")
+                    case .failed(let reason): show("Camera update needs attention", reason ?? "Reopen DroidDozeCam to retry. Check System Settings for a camera extension approval request.")
                     }
+                    completion()
                 } else {
                     pending.replaceExtension = false
                     finish(pending, clear: true)
@@ -211,6 +200,32 @@ final class AppUpdateMaintenance {
             show("Update recovery needs attention", "\(error.localizedDescription) Open Settings → Setup to restart the service.")
             completion()
         }
+    }
+
+    private func activateExtension(force: Bool) async -> ExtensionReplacement {
+        defer { extensionManager = nil }
+        return await withCheckedContinuation { continuation in
+            let manager = ExtensionManager(activate: true, force: force) { code in
+                continuation.resume(returning: code == 0 ? .ready : code == 2 ? .restartRequired : .failed(nil))
+            }
+            extensionManager = manager
+            Task {
+                do { try await manager.submit() }
+                catch is CameraExtensionStillRunning { continuation.resume(returning: .stillRunning) }
+                catch { continuation.resume(returning: .failed(error.localizedDescription)) }
+            }
+        }
+    }
+
+    /// Extensions up to 0.1.3 cannot step aside, and macOS itself keeps them running, so quitting apps does not help.
+    private static func askToForceReplacement() -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Finish updating the camera?"
+        alert.informativeText = "macOS is still running the previous camera extension. Replacing it now can make the \(Constants.cameraName) camera unavailable until you restart your Mac. If you choose Later, the previous one keeps working and DroidDozeCam asks again the next time you open it."
+        alert.addButton(withTitle: "Update Camera")
+        alert.addButton(withTitle: "Later")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func serviceLoaded() throws -> Bool {

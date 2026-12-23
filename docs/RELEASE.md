@@ -49,7 +49,7 @@ export SPARKLE_ACCOUNT=YOUR_ACCOUNT
 
 The generator's download URLs target this repository's GitHub Releases; forks must adjust those URLs in `scripts/sparkle_updates.py` too.
 
-Before publishing, test an actual upgrade between two Developer ID signed, notarized builds on a separate Mac: opt-in persistence, no-update/error handling, update signature verification, service recovery after cancellation/interruption, extension replacement with camera apps closed, deferral while another app holds the old extension, and approval/restart handling. The automated suite checks configuration, feed generation, bundle layout and synthetic capture; it cannot establish the signed system-extension upgrade behavior.
+Before publishing, test an actual upgrade between two Developer ID signed, notarized builds on a separate Mac: opt-in persistence, no-update/error handling, update signature verification, service recovery after cancellation/interruption, extension replacement while macOS holds the old extension open, the prompt when the old extension is 0.1.3 or earlier, and approval/restart handling. The automated suite checks configuration, feed generation, bundle layout and synthetic capture; it cannot establish the signed system-extension upgrade behavior.
 
 Before promoting a preview to a stable release, test the DMG on a different Apple Silicon Mac. Leave its quarantine attribute intact. Open it, drag `DroidDozeCam.app` to Applications, launch it, and check the normal identified-developer first-open dialog. Confirm the camera extension activates and an Android phone works in a camera app. The stapled ticket helps Gatekeeper verify the app when offline. macOS still requires the user to approve the camera extension and camera permission.
 

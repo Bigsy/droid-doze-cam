@@ -173,7 +173,7 @@ final class CameraSetup: NSObject {
 
     /// This app runs for a long time, and its CMIO device list can miss a camera extension activated or
     /// replaced after it started. A new process sees the current camera.
-    nonisolated private static func cameraVisible() -> Bool {
+    nonisolated static func cameraVisible() -> Bool {
         guard let executable = Bundle.main.executablePath,
               let status = try? ProcessRunner.run(executable, ["status"], timeout: 5, allowFailure: true) else { return false }
         return status.text.contains("Virtual camera visible: true")
@@ -226,8 +226,9 @@ final class CameraSetup: NSObject {
         let camera = cameraVisible()
         let listing = camera ? "" : ((try? ProcessRunner.run("/usr/bin/systemextensionsctl", ["list"],
                                     timeout: 5, allowFailure: true).text) ?? "")
-        let extensionState = CameraExtensionState.inspect(visible: camera, listing: listing,
-            identifier: "\(Bundle.main.bundleIdentifier ?? "com.hedworth.usbwakecam").camera")
+        let identifier = "\(Bundle.main.bundleIdentifier ?? "com.hedworth.usbwakecam").camera"
+        let extensionState = CameraExtensionState.inspect(visible: camera, listing: listing, identifier: identifier,
+            running: !RunningCameraExtension.builds(identifier: identifier).isEmpty)
         var phoneReady = false
         var phoneDetail = "Connect with a USB data cable"
         if let adb {
@@ -364,7 +365,7 @@ final class CameraSetup: NSObject {
             manager.onNeedsUserApproval = { [weak self] in
                 DispatchQueue.main.async { self?.onStatusChanged?() }
             }
-            try manager.submit()
+            try await manager.submit()
             onStatusChanged?()
             let alert = NSAlert()
             alert.messageText = "Enable the webcam in macOS"
@@ -413,7 +414,7 @@ final class CameraSetup: NSObject {
                 }
             }
             extensionManager = manager
-            try manager.submit()
+            try await manager.submit()
             onStatusChanged?()
             show("Camera removal requested", "macOS is deactivating the camera extension.")
         } catch {

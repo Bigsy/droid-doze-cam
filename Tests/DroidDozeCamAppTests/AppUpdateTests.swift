@@ -201,6 +201,70 @@ final class AppUpdateTests: XCTestCase {
         }
     }
 
+    /// Runs recovery for an approved older extension and reports what happened.
+    private func replace(_ results: [ExtensionReplacement], confirm: Bool) async throws
+        -> (forced: [Bool], asked: Int, issues: [String], markerKept: Bool, serviceLoaded: Bool) {
+        var outcome: (forced: [Bool], asked: Int, issues: [String], markerKept: Bool, serviceLoaded: Bool) = ([], 0, [], false, true)
+        try await fixture { directory in
+            let plist = directory.appendingPathComponent("service.plist")
+            try Data().write(to: plist)
+            let maintenance = AppUpdateMaintenance(directory: directory, servicePlist: plist, build: "200", installed: true,
+                identifier: "dev.fixture.camera", command: { _, args in
+                    switch args.first {
+                    case "print": return CommandResult(status: outcome.serviceLoaded ? 0 : 1, text: "")
+                    case "bootout": outcome.serviceLoaded = false
+                    case "bootstrap": outcome.serviceLoaded = true
+                    default: break
+                    }
+                    return CommandResult(status: 0, text: "*\t*\tTEAM\tdev.fixture.camera (0.1.0/100)\tCamera\t[activated enabled]")
+                })
+            var results = results
+            maintenance.replaceExtension = { force in
+                XCTAssertFalse(outcome.serviceLoaded, "The service must be stopped while the extension is replaced")
+                outcome.forced.append(force)
+                return results.removeFirst()
+            }
+            maintenance.confirmForcedReplacement = { outcome.asked += 1; return confirm }
+            maintenance.onIssue = { title, _ in outcome.issues.append(title) }
+            let finished = expectation(description: "recovered")
+            maintenance.recover { finished.fulfill() }
+            await fulfillment(of: [finished], timeout: 2)
+            outcome.markerKept = FileManager.default.fileExists(atPath: directory.appendingPathComponent("pending-app-update.json").path)
+        }
+        return outcome
+    }
+
+    func testExtensionThatStepsAsideIsReplacedWithoutAsking() async throws {
+        let result = try await replace([.ready], confirm: false)
+        XCTAssertEqual(result.forced, [false])
+        XCTAssertEqual(result.asked, 0)
+        XCTAssertEqual(result.issues, [])
+        XCTAssertFalse(result.markerKept)
+        XCTAssertTrue(result.serviceLoaded)
+    }
+
+    func testExtensionThatStaysIsReplacedOnlyWhenTheUserAgrees() async throws {
+        let later = try await replace([.stillRunning], confirm: false)
+        XCTAssertEqual(later.forced, [false])
+        XCTAssertEqual(later.asked, 1)
+        XCTAssertTrue(later.markerKept, "Ask again next time")
+        XCTAssertTrue(later.serviceLoaded, "The previous camera must keep working")
+
+        let now = try await replace([.stillRunning, .restartRequired], confirm: true)
+        XCTAssertEqual(now.forced, [false, true])
+        XCTAssertEqual(now.issues, ["Restart required"])
+        XCTAssertFalse(now.markerKept)
+        XCTAssertTrue(now.serviceLoaded)
+    }
+
+    func testFailedReplacementKeepsRecoveryState() async throws {
+        let result = try await replace([.failed("fixture")], confirm: true)
+        XCTAssertEqual(result.forced, [false])
+        XCTAssertEqual(result.issues, ["Camera update needs attention"])
+        XCTAssertTrue(result.markerKept)
+        XCTAssertTrue(result.serviceLoaded)
+    }
+
     func testMalformedRecoveryStateNeverStopsServiceOrGetsOverwritten() async throws {
         try await fixture { directory in
             let marker = directory.appendingPathComponent("pending-app-update.json")
