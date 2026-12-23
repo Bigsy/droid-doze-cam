@@ -2,7 +2,7 @@
 
 User-facing changes are recorded here. The initial release is a developer preview, distributed as a signed and notarized Apple Silicon DMG.
 
-## Unreleased
+## 0.1.4 (23 December 2026)
 
 - Redesign Settings with toolbar tabs, grouped cards and switches. The camera's status and the preview stay above every tab, and the window fits the tab it shows.
 - Show the camera's status and streaming statistics in a header at the top of the menu.
